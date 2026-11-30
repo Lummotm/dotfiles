@@ -1,7 +1,7 @@
-config_version = 16
+config_version = 20
 
 [bar.default]
-background_opacity = 0.44999998994171619
+background_opacity = 0.4499999899417162
 center = [ "cat", "clock" ]
 end = [ "media", "network", "bluetooth", "volume", "brightness", "battery", "session" ]
 font_weight = 700
@@ -36,7 +36,7 @@ type = "session"
 
 [desktop_widgets]
 schema_version = 2
-widget_order = [ "desktop-widget-0000000000000001" ]
+widget_order = [ "desktop-widget-0000000000000001", "desktop-widget-0000000000000002" ]
 
     [desktop_widgets.grid]
     cell_size = 16
@@ -48,7 +48,7 @@ widget_order = [ "desktop-widget-0000000000000001" ]
     box_width = 0.0
     cx = 170.0
     cy = 170.0
-    output = "HDMI-A-1"
+    output = "eDP-1"
     placement_height = 1080.0
     placement_width = 1920.0
     rotation = 0.0
@@ -56,15 +56,38 @@ widget_order = [ "desktop-widget-0000000000000001" ]
 
         [desktop_widgets.widget.desktop-widget-0000000000000001.settings]
         background = false
+        background_opacity = 0.25
+        background_padding = 12
+        background_radius = 12
         key = "nota-1"
 
+    [desktop_widgets.widget.desktop-widget-0000000000000002]
+    box_height = 0.0
+    box_width = 0.0
+    cx = 235.0
+    cy = 425.0
+    output = "eDP-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "remo/noctes:note"
+
+        [desktop_widgets.widget.desktop-widget-0000000000000002.settings]
+        background = false
+        key = "nota-2"
+        paper_height = 250
+        paper_width = 350
+
 [dock]
-background_opacity = 0.44999998994171619
+background_opacity = 0.4499999899417162
 icon_size = 30
 reserve_space = false
 smart_auto_hide = true
 
 [hooks]
+battery_discharging = "/usr/local/bin/gpu-check"
+session_locked = "/usr/local/bin/gpu-check"
+session_unlocked = "/usr/local/bin/gpu-check"
 shutting_down = "~/bin/sys/0-pre-shutdown.sh"
 
 [keybinds]
@@ -182,15 +205,15 @@ widget_order = [
 enabled = true
 
 [notification]
-background_opacity = 0.44999998994171619
+background_opacity = 0.4499999899417162
 position = "top_center"
 width = 500
 
 [osd]
-background_opacity = 0.44999998994171619
+background_opacity = 0.4499999899417162
 
 [plugin_settings."remo/noctes"]
-paper_opacity = 0.70000000000000007
+paper_opacity = 0.7000000000000001
 save_path = "/home/davidn/Documents/Noctes-notes"
 tilt = false
 
@@ -254,7 +277,7 @@ settings_window_translucent = true
 
 [theme]
 builtin = "Rosé Pine"
-community_palette = "Matecito"
+community_palette = "Creamy Forest"
 mode = "dark"
 source = "community"
 wallpaper_scheme = "m3-content"
@@ -270,7 +293,7 @@ path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-el-puente-de-argente
 path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-el-puente-de-argenteuil.jpg"
 
 [wallpaper.monitors.HDMI-A-1]
-path = "/home/davidn/Pictures/Wallpapers/Fotos/IMG_0394.JPG"
+path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-el-tamesis-bajo-westminster.jpg"
 
 [wallpaper.monitors.eDP-1]
 path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-el-puente-de-argenteuil.jpg"
