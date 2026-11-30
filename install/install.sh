@@ -133,6 +133,9 @@ install_all_packages() {
     # Ntfs deppendencies
     ntfs-3g ntfsprogs curl
     npm
+
+    # For backups
+    restic
   )
   local PKG_USER_APPS=(
     kitty neovim yazi btop eza fzf zoxide lazygit wikiman man-db man-pages arch-wiki-docs
@@ -558,7 +561,8 @@ setup_toggle_gpu() {
   # Copiamos solo los scripts individuales
   if sudo cp ~/dotfiles/extra/bin/gpu-check /usr/local/bin/gpu-check 2>/dev/null; then
     sudo cp ~/dotfiles/extra/bin/gpu-toggle /usr/local/bin/gpu-toggle 2>/dev/null
-    sudo chmod 755 /usr/local/bin/gpu-check /usr/local/bin/gpu-toggle 2>/dev/null
+    sudo cp ~/dotfiles/extra/bin/gpu-wrapper /usr/local/bin/gpu-wrapper 2>/dev/null
+    sudo chmod 755 /usr/local/bin/gpu-check /usr/local/bin/gpu-toggle /usr/local/bin/gpu-wrapper 2>/dev/null
   else
     warning_log "No se encontraron los scripts de GPU para copiar"
   fi
@@ -781,6 +785,9 @@ case "$1" in
   ask_de_profile
   ask_autologin
   setup_login_greeter
+  ;;
+--audio)
+  setup_audio
   ;;
 --dotfiles)
   ask_machine_type
