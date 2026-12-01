@@ -1,0 +1,94 @@
+# Keybinds de zathura que imitan a sioyek
+# Basado en pdf_viewer/keys.config (defaults) + ~/.config/sioyek/keys_user.config
+# Se incluye desde zathurarc con: include binds
+# Nota: sioyek tiene funciones que zathura no soporta (portals, highlights,
+# synctex, capítulos, ventanas). Aquí solo se replican las equivalentes.
+
+# ---------- Navegación ----------
+# gg / G / Home / End
+map gg goto top
+map <C-Home> goto top
+map G goto bottom
+map <End> goto bottom
+# sioyek: <home> pide número de página -> equivalente con :goto
+map <Home> focus_inputbar "goto "
+
+# next_page / previous_page
+map <C-PageDown> navigate next
+map <C-PageUp> navigate previous
+
+# screen_down / screen_up (sioyek: space, S-space, PageDown, PageUp)
+map <Space> scroll full-down
+map <S-Space> scroll full-up
+map <PageDown> scroll full-down
+map <PageUp> scroll full-up
+
+# overrides de keys_user.config: <C-d> screen_down, <C-u> screen_up
+map <C-d> scroll full-down
+map <C-u> scroll full-up
+
+# next_chapter / prev_chapter -> navegar por el índice
+map gc navigate_index forward
+map gC navigate_index backward
+
+# prev_state / next_state -> jumplist
+map <BackSpace> jumplist backward
+map <C-Left> jumplist backward
+map <S-BackSpace> jumplist forward
+map <C-Right> jumplist forward
+
+# close_window
+map <C-w> quit
+
+# ---------- Zoom y vista ----------
+map + zoom in
+map - zoom out
+# sioyek: = y w hacen fit_to_page_width
+map = adjust_window width
+map w adjust_window width
+map <F9> adjust_window width
+map <F10> adjust_window width
+
+# rotate_clockwise / rotate_counterclockwise
+map r rotate rotate-cw
+map R rotate rotate-ccw
+
+# toggle_custom_color (<C-r> en keys_user) y toggle_dark_mode (<F8>)
+map <C-r> recolor
+map <F8> recolor
+
+# ---------- Índice / abrir documento ----------
+# goto_toc
+map t toggle_index
+# open_document
+map o file_chooser
+map <C-o> file_chooser
+
+# ---------- Búsqueda ----------
+# search (<C-f> y /)
+map <C-f> focus_inputbar "/"
+
+# ---------- Marcas ----------
+# set_mark / goto_mark (sioyek usa ` para ir a la marca)
+map m mark_add
+map ` mark_evaluate
+
+# ---------- Varios ----------
+# toggle_statusbar (<C-b> en keys_user)
+map <C-b> toggle_statusbar
+# toggle_fullscreen
+map <F11> toggle_fullscreen
+# toggle_presentation_mode
+map <F5> change_mode presentation
+map [presentation] <F5> change_mode normal
+
+# open_link / keyboard_select / quit
+# (v ya entra en modo visual por defecto en zathura)
+map f follow
+map q quit
+
+# ---------- Sin equivalente directo en zathura ----------
+# portals (p, gp, dp, P), highlights (h, gh, dh), bookmarks de texto (b, gb, db),
+# synctex (F4), visual scroll (F7), mouse drag (F6), smart jump (F),
+# external search (s), goto_left/right_smart (^, $), zz.
+# j/k de sioyek solo mueven la marca visual; en zathura se mantienen como scroll.

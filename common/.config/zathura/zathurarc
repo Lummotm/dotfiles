@@ -39,3 +39,6 @@ set recolor                     "true"
 set recolor-keephue             "false"
 set recolor-lightcolor          "#0a111b"
 set recolor-darkcolor           "#9dc2d6"
+
+# Keybinds estilo sioyek (archivo common/.config/zathura/binds)
+include binds
