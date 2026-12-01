@@ -77,7 +77,7 @@ log "=== Inicio de backup restic ==="
 # 1. Disco no montado: avisar y salir
 if ! mountpoint -q "$MOUNT_POINT"; then
   log "Disco no montado en $MOUNT_POINT, backup omitido"
-  notify-send "Backup restic: disco no montado, omitido"
+  notify-send "Backup restic: disco no montado, omitido" -t 500
   exit 0
 fi
 
@@ -86,12 +86,12 @@ if [[ "$SETUP" -eq 1 ]]; then
   [[ -s "$PASS_FILE" ]] || create_pass_file
 elif [[ ! -s "$PASS_FILE" ]]; then
   log "Falta el fichero de contraseña, abriendo terminal para crearlo"
-  notify-send "Backup restic: falta la contraseña. Abriendo terminal para crearla."
+  notify-send "Backup restic: falta la contraseña. Abriendo terminal para crearla." -t 500
   if open_terminal; then
     exit 0
   fi
   log "Sin contraseña y sin terminal disponible"
-  notify-send "Backup restic: no encuentro ningún emulador de terminal"
+  notify-send "Backup restic: no encuentro ningún emulador de terminal" -t 500
   exit 1
 fi
 
