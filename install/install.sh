@@ -282,7 +282,7 @@ setup_audio() {
   sudo mkdir -p "$TARGET_DIR"
   if sudo cp $HOME/dotfiles/extra/10-adjustQuirkRules.conf \
     "$TARGET_DIR"/10-adjustQuirkRules.conf; then
-    systemctl --user restart pipewire pipewire-pulse wireplumber
+    systemctl --user restart pipewire pipewire-pulse wireplumber || warning_log
   else
     error_log "No se pudo configurar la exclusión de audio para Discord"
   fi

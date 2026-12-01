@@ -10,12 +10,15 @@ Sincronizador avanzado Calibre/KOReader -> Obsidian.
 Metadatos reducidos a lo esencial, progreso en % exacto (>5% para "reading") y portadas.
 Los highlights nuevos se añaden al final de la sección "## Highlights" sin tocar
 nada de lo que hayas escrito a mano.
+Notificaciones en texto plano. Si un libro terminado figura como no terminado
+en KOReader, se pregunta antes de revertir el estado.
 """
 
 import json
 import os
 import re
 import sqlite3
+import sys
 
 from PIL import Image
 
@@ -37,10 +40,38 @@ valid_ext = ("epub", "azw3", "mobi")
 BOOKS_PROCESSED = set()
 
 
+# --- NOTIFICACIONES ---
+def notify(msg):
+    print(msg)
+
+
+def ask_yes_no(question):
+    """Pregunta sí/no. Sin terminal interactiva (cron, launchd) devuelve False."""
+    if not sys.stdin.isatty():
+        return False
+    try:
+        answer = input(f"{question} [s/N]: ").strip().lower()
+    except EOFError:
+        return False
+    return answer in ("s", "si", "sí", "y", "yes")
+
+
+def notify_highlights(book, new):
+    n = len(new)
+    plural = "s" if n != 1 else ""
+    notify(f"{book}: {n} highlight{plural} nuevo{plural}")
+    for h in new[:2]:
+        preview = h if len(h) <= 80 else h[:77] + "..."
+        notify(f'  "{preview}"')
+    if n > 2:
+        notify(f"  y {n - 2} más")
+
+
+# --- LECTURA DE KOREADER ---
 def get_koreader_data(db_path):
     koreader_data = {}
     if not os.path.exists(db_path):
-        print(f"⚠️ No se encontró la base de datos en {db_path}.")
+        notify(f"No se encontró la base de datos en {db_path}.")
         return koreader_data
 
     conn = sqlite3.connect(db_path)
@@ -87,12 +118,10 @@ def get_koreader_data(db_path):
             if progress >= 100 or summary_status in ["completed", "complete"]:
                 progress = 100
                 status = "finished"
-            elif (
-                progress >= 5
-            ):  # Exigimos al menos un 5% real para marcarlo como "reading"
+            elif progress >= 5:
                 status = "reading"
             else:
-                progress = 0  # Si es menos de 5%, lo reseteamos a 0 para mantener limpio el YAML
+                progress = 0
                 status = "to read"
 
             # 2. Extraer los subrayados/highlights
@@ -115,7 +144,7 @@ def get_koreader_data(db_path):
                 "highlights": highlights,
             }
     except sqlite3.Error as e:
-        print(f"❌ Error leyendo DB: {e}")
+        notify(f"Error leyendo DB: {e}")
     finally:
         conn.close()
 
@@ -127,7 +156,7 @@ def process_image(image_path, new_path, book_name):
         try:
             with Image.open(image_path) as img:
                 img.save(new_path, "WEBP", quality=100, method=6)
-            print(f"🖼️ Nueva portada: {book_name}.webp")
+            notify(f"Portada nueva: {book_name}")
         except:
             pass
 
@@ -139,49 +168,93 @@ def find_book_in_vault(book_title):
     return None
 
 
+# --- ESTADO ---
+def resolve_status(book, old, ko, progress):
+    """Devuelve (estado_final, reiniciar_progreso)."""
+    if old is None:
+        return ko, False
+
+    # Terminado en KOReader: se aplica siempre
+    if ko == "finished":
+        if old != "finished":
+            notify(f"Terminado: {book}")
+        return "finished", False
+
+    # Marcado como descartado a mano: se respeta
+    if old == "dropped":
+        return old, False
+
+    # Estaba terminado y KOReader dice otra cosa: preguntar antes de revertir
+    if old == "finished":
+        question = (
+            f"'{book}' figura como terminado y KOReader indica '{ko}' ({progress}%). "
+            "¿Revertir el estado?"
+        )
+        if ask_yes_no(question):
+            notify(f"Revertido a '{ko}': {book}")
+            return ko, True
+        suffix = "" if sys.stdin.isatty() else " (sin terminal, no se pudo confirmar)"
+        notify(f"Se mantiene terminado: {book}{suffix}")
+        return "finished", False
+
+    if ko == "reading":
+        if old != "reading":
+            notify(f"Empezado: {book} ({progress}%)")
+        return "reading", False
+
+    # KOReader dice "to read" pero ya estaba en curso: no tocar
+    return old or ko, False
+
+
+# --- HIGHLIGHTS ---
 def merge_highlights(body, highlights):
-    """Append only new highlights to the '## Highlights' section, leaving
-    everything else in the note (manual edits, other sections) untouched."""
+    """Añade solo highlights nuevos a '## Highlights'. Devuelve (cuerpo, nuevos)."""
 
     def norm(s):
         return re.sub(r"\s+", " ", s).strip().lower()
 
     normalized_body = norm(body)
-    new = [h for h in highlights if norm(h) not in normalized_body]
+    new, seen = [], set()
+    for h in highlights:
+        key = norm(h)
+        if key in normalized_body or key in seen:
+            continue
+        seen.add(key)
+        new.append(h)
+
     if not new:
-        return body
+        return body, []
 
     block = "".join(f"> {t}\n\n" for t in new)
 
     m = re.search(r"^## Highlights[ \t]*$", body, re.MULTILINE)
     if not m:
-        # No section yet: create it at the end of the note
         prefix = body.rstrip() + "\n\n" if body.strip() else ""
-        return f"{prefix}## Highlights\n\n{block}".rstrip() + "\n"
+        return f"{prefix}## Highlights\n\n{block}".rstrip() + "\n", new
 
-    # Section ends at the next level 1-2 heading, or at end of file
     start = m.end()
     nxt = re.search(r"^#{1,2} ", body[start:], re.MULTILINE)
     end = start + nxt.start() if nxt else len(body)
 
     merged = body[:end].rstrip() + "\n\n" + block
     tail = body[end:]
-    return (merged + tail) if tail else merged.rstrip() + "\n"
+    result = (merged + tail) if tail else merged.rstrip() + "\n"
+    return result, new
 
 
+# --- NOTA ---
 def update_or_create_md(book, author, series, series_index, ko_data):
     md_path = find_book_in_vault(book)
 
     new_progress = ko_data.get("progress", 0)
-    new_status = ko_data.get("status", "to read")
+    ko_status = ko_data.get("status", "to read")
     highlights = ko_data.get("highlights", [])
 
-    # Estructura minimalista
     frontmatter = {
         "author": author,
         "genre": "",
         "type": "book",
-        "status": new_status,
+        "status": ko_status,
         "progress": new_progress,
         "series": series,
         "series_index": series_index,
@@ -189,6 +262,8 @@ def update_or_create_md(book, author, series, series_index, ko_data):
     }
 
     body_content = ""
+    old_status = None
+    old_progress = 0
 
     if md_path:
         with open(md_path, "r", encoding="utf-8") as f:
@@ -200,52 +275,52 @@ def update_or_create_md(book, author, series, series_index, ko_data):
             rest_of_file = match.group(2)
 
             for line in old_yaml.split("\n"):
-                if ":" in line:
-                    k, v = line.split(":", 1)
-                    k, v = k.strip(), v.strip()
+                if ":" not in line:
+                    continue
+                k, v = line.split(":", 1)
+                k, v = k.strip(), v.strip()
 
-                    # Omitir claves viejas innecesarias
-                    if k in [
-                        "book_current_progress",
-                        "book_total_length",
-                        "ebook_current_progress",
-                        "ebook_total_length",
-                    ]:
-                        continue
+                if k in [
+                    "book_current_progress",
+                    "book_total_length",
+                    "ebook_current_progress",
+                    "ebook_total_length",
+                ]:
+                    continue
 
-                    if k not in ["author", "series", "series_index", "cover"]:
-                        if k == "status":
-                            # Mantener dropped o finished manuales si KOReader no dice que está finished
-                            if (
-                                v in ["dropped", "finished"]
-                                and new_status != "finished"
-                            ):
-                                frontmatter[k] = v
-                            # Aplicar nuevo estado si pasó el 5% o lo marcó como finished en KOReader
-                            elif new_progress >= 5 or new_status == "finished":
-                                frontmatter[k] = new_status
-                            else:
-                                frontmatter[k] = v
-                        elif k == "progress":
-                            try:
-                                old_prog = int(v)
-                                frontmatter[k] = max(old_prog, new_progress)
-                            except:
-                                frontmatter[k] = new_progress
-                        else:
-                            frontmatter[k] = v
+                if k in ["author", "series", "series_index", "cover"]:
+                    continue
 
-            # Se conserva el cuerpo tal cual; los highlights nuevos se insertan después
+                if k == "status":
+                    old_status = v
+                elif k == "progress":
+                    try:
+                        old_progress = int(v)
+                    except:
+                        old_progress = 0
+                else:
+                    frontmatter[k] = v
+
             body_content = rest_of_file.lstrip("\n")
     else:
         author_path = os.path.join(OBSIDIAN_VAULT, author)
         os.makedirs(author_path, exist_ok=True)
         md_path = os.path.join(author_path, f"{book}.md")
-        print(f"✨ Creando: {book}")
+        notify(f"Nuevo libro: {book} ({author})")
 
-    body_content = merge_highlights(body_content, highlights)
+    status, reset_progress = resolve_status(book, old_status, ko_status, new_progress)
+    if reset_progress:
+        progress = new_progress
+    else:
+        progress = max(old_progress, new_progress)
 
-    # Reescribir el archivo: frontmatter actualizado + cuerpo preservado
+    frontmatter["status"] = status
+    frontmatter["progress"] = progress
+
+    body_content, new_highlights = merge_highlights(body_content, highlights)
+    if new_highlights:
+        notify_highlights(book, new_highlights)
+
     with open(md_path, "w", encoding="utf-8") as f:
         f.write("---\n")
         for k, v in frontmatter.items():
@@ -256,10 +331,10 @@ def update_or_create_md(book, author, series, series_index, ko_data):
 
 
 # --- FLUJO PRINCIPAL ---
-print("Obteniendo datos de KOReader...")
+notify("Obteniendo datos de KOReader...")
 ALL_KOREADER_DATA = get_koreader_data(PATH_DB)
 
-print("Procesando Calibre...")
+notify("Procesando Calibre...")
 for root, dir, files in os.walk(LIBRARY_PATH):
     relative_root = os.path.relpath(root, LIBRARY_PATH)
     if relative_root.startswith(".") or "/" not in relative_root:
@@ -302,4 +377,4 @@ for root, dir, files in os.walk(LIBRARY_PATH):
             ko_data = ALL_KOREADER_DATA.get(book, {})
             update_or_create_md(book, author, series, series_index, ko_data)
 
-print("✅ Sincronización completada.")
+notify("Sincronización completada.")

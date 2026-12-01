@@ -278,25 +278,25 @@ settings_window_translucent = true
 [theme]
 builtin = "Rosé Pine"
 community_palette = "Creamy Forest"
-mode = "dark"
-source = "community"
+mode = "light"
+source = "wallpaper"
 wallpaper_scheme = "m3-content"
 
     [theme.templates]
     builtin_ids = [ "btop", "foot", "gtk3", "gtk4", "kcolorscheme", "kitty", "niri", "qt" ]
-    community_ids = [ "zen-browser", "neovim", "sioyek" ]
+    community_ids = [ "zen-browser", "neovim", "sioyek", "zathura" ]
 
 [wallpaper.default]
-path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-el-puente-de-argenteuil.jpg"
+path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-cliffs-at-pourville-1985.jpg"
 
 [wallpaper.last]
-path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-el-puente-de-argenteuil.jpg"
+path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-cliffs-at-pourville-1985.jpg"
 
 [wallpaper.monitors.HDMI-A-1]
 path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-el-tamesis-bajo-westminster.jpg"
 
 [wallpaper.monitors.eDP-1]
-path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-el-puente-de-argenteuil.jpg"
+path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-cliffs-at-pourville-1985.jpg"
 
 [widget.bar]
 type = "noctalia/timer:bar"
