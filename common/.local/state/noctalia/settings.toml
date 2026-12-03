@@ -3,11 +3,11 @@ config_version = 20
 [bar.default]
 background_opacity = 0.4499999899417162
 center = [ "cat", "clock" ]
-end = [ "media", "network", "bluetooth", "volume", "brightness", "battery", "session" ]
+end = [ "bar", "media", "network", "bluetooth", "volume", "brightness", "battery", "session" ]
 font_weight = 700
 reserve_space = false
 smart_auto_hide = true
-start = [ "launcher", "notifications", "tray", "workspaces", "bar" ]
+start = [ "launcher", "notifications", "workspaces", "tray", "widget" ]
 widget_spacing = 10
 
 [calendar]
@@ -36,47 +36,12 @@ type = "session"
 
 [desktop_widgets]
 schema_version = 2
-widget_order = [ "desktop-widget-0000000000000001", "desktop-widget-0000000000000002" ]
+widget_order = []
 
     [desktop_widgets.grid]
     cell_size = 16
     major_interval = 4
     visible = true
-
-    [desktop_widgets.widget.desktop-widget-0000000000000001]
-    box_height = 0.0
-    box_width = 0.0
-    cx = 170.0
-    cy = 170.0
-    output = "eDP-1"
-    placement_height = 1080.0
-    placement_width = 1920.0
-    rotation = 0.0
-    type = "remo/noctes:note"
-
-        [desktop_widgets.widget.desktop-widget-0000000000000001.settings]
-        background = false
-        background_opacity = 0.25
-        background_padding = 12
-        background_radius = 12
-        key = "nota-1"
-
-    [desktop_widgets.widget.desktop-widget-0000000000000002]
-    box_height = 0.0
-    box_width = 0.0
-    cx = 235.0
-    cy = 425.0
-    output = "eDP-1"
-    placement_height = 1080.0
-    placement_width = 1920.0
-    rotation = 0.0
-    type = "remo/noctes:note"
-
-        [desktop_widgets.widget.desktop-widget-0000000000000002.settings]
-        background = false
-        key = "nota-2"
-        paper_height = 250
-        paper_width = 350
 
 [dock]
 background_opacity = 0.4499999899417162
@@ -217,6 +182,10 @@ paper_opacity = 0.7000000000000001
 save_path = "/home/davidn/Documents/Noctes-notes"
 tilt = false
 
+[plugin_settings."yuuto/arch-updater"]
+config_notify = false
+update_mode = "background"
+
 [plugins]
 enabled = [ "remo/noctes", "dotnetrob/cat", "yuuto/arch-updater", "Lummotm/keepass", "noctalia/timer" ]
 
@@ -284,19 +253,19 @@ wallpaper_scheme = "m3-content"
 
     [theme.templates]
     builtin_ids = [ "btop", "foot", "gtk3", "gtk4", "kcolorscheme", "kitty", "niri", "qt" ]
-    community_ids = [ "zen-browser", "neovim", "sioyek", "zathura" ]
+    community_ids = [ "zen-browser", "neovim", "sioyek" ]
 
 [wallpaper.default]
-path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-cliffs-at-pourville-1985.jpg"
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0238.JPG"
 
 [wallpaper.last]
-path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-cliffs-at-pourville-1985.jpg"
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0238.JPG"
 
 [wallpaper.monitors.HDMI-A-1]
 path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-el-tamesis-bajo-westminster.jpg"
 
 [wallpaper.monitors.eDP-1]
-path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-cliffs-at-pourville-1985.jpg"
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0238.JPG"
 
 [widget.bar]
 type = "noctalia/timer:bar"
@@ -308,6 +277,9 @@ type = "dotnetrob/cat:cat"
 hide_artist = true
 show_progress = true
 title_scroll = "always"
+
+[widget.widget]
+type = "yuuto/arch-updater:widget"
 
 [widget.workspaces]
 style = "focus_hint"
