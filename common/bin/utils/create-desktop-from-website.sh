@@ -34,7 +34,7 @@ cat <<EOF >"$DESKTOP_FILE"
 Version=1.0
 Type=Application
 Name=$NAME
-Exec=zen-browser "$URL"
+Exec=zen-browser --new-window "$URL"
 Icon=$ICON_PATH
 Terminal=false
 Comment=Abrir $URL en Zen Browser
