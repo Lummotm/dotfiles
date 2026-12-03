@@ -172,29 +172,49 @@ mkdir -vp \
 
 manage_resources
 
-cd "$DOTFILES_DIR" || exit
+apply_custom_repo_rules() {
+  STATE="$1"
 
-files=(
-  "common/.config/rofi/colors.rasi"
-  "common/.config/waybar/colors.css"
-  "common/.config/nvim/lazy-lock.json"
-  "common/.config/discord/settings.json"
-  "common/.config/sioyek/prefs_user.config"
-  "common/.config/niri/colors.kdl"
-  "common/.config/btop/themes/noctalia.theme"
-  "common/.config/gtk-3.0/noctalia.css"
-  "common/.config/tmux/themes/noctalia.conf"
-  "common/.config/yazi/flavors/noctalia.yazi/flavor.toml"
-  "common/.config/yazi/flavors/noctalia.yazi/tmtheme.xml"
-  "common/.config/kitty/themes/noctalia.conf"
-  "common/.config/niri/noctalia.kdl"
-)
+  cd "$DOTFILES_DIR" || exit
 
-for file in "${files[@]}"; do
-  git update-index --skip-worktree "$file" 2>/dev/null
-done
+  files=(
+    "common/.config/rofi/colors.rasi"
+    "common/.config/waybar/colors.css"
+    "common/.config/nvim/lazy-lock.json"
+    "common/.config/discord/settings.json"
+    "common/.config/sioyek/prefs_user.config"
+    "common/.config/niri/colors.kdl"
+    "common/.config/btop/themes/noctalia.theme"
+    "common/.config/gtk-3.0/noctalia.css"
+    "common/.config/tmux/themes/noctalia.conf"
+    "common/.config/yazi/flavors/noctalia.yazi/flavor.toml"
+    "common/.config/yazi/flavors/noctalia.yazi/tmtheme.xml"
+    "common/.config/kitty/themes/noctalia.conf"
+    "common/.config/niri/noctalia.kdl"
+    "common/.config/nvim/lua/matugen.lua"
+  )
 
-git config --global http.postBuffer 52428800
+  case "$STATE" in
+  "--track")
+    for file in "${files[@]}"; do
+      git update-index --no-skip-worktree "$file" 2>/dev/null
+      git update-index --no-assume-unchanged "$file" 2>/dev/null
+    done
+    ;;
+  "--untrack")
+    for file in "${files[@]}"; do
+      git update-index --skip-worktree "$file" 2>/dev/null
+      git update-index --assume-unchanged "$file" 2>/dev/null
+    done
+    ;;
+  *)
+    echo "Not a valid mode."
+    echo "Use: --track, --untrack"
+    ;;
+  esac
+
+  git config --global http.postBuffer 52428800
+}
 
 cd "$DOTFILES_DIR" || exit
 

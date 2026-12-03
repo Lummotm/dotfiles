@@ -673,6 +673,50 @@ setup_grub() {
   sudo ./install.sh -font 24
 }
 
+update_repo_tracking() {
+  STATE="$1"
+
+  cd "$HOME/dotfiles/" || exit
+
+  files=(
+    "common/.config/rofi/colors.rasi"
+    "common/.config/waybar/colors.css"
+    "common/.config/nvim/lazy-lock.json"
+    "common/.config/discord/settings.json"
+    "common/.config/sioyek/prefs_user.config"
+    "common/.config/niri/colors.kdl"
+    "common/.config/btop/themes/noctalia.theme"
+    "common/.config/gtk-3.0/noctalia.css"
+    "common/.config/tmux/themes/noctalia.conf"
+    "common/.config/yazi/flavors/noctalia.yazi/flavor.toml"
+    "common/.config/yazi/flavors/noctalia.yazi/tmtheme.xml"
+    "common/.config/kitty/themes/noctalia.conf"
+    "common/.config/niri/noctalia.kdl"
+    "common/.config/nvim/lua/matugen.lua"
+  )
+
+  case "$STATE" in
+  "--track")
+    for file in "${files[@]}"; do
+      git update-index --no-skip-worktree "$file" 2>/dev/null
+      git update-index --no-assume-unchanged "$file" 2>/dev/null
+    done
+    ;;
+  "--untrack")
+    for file in "${files[@]}"; do
+      git update-index --skip-worktree "$file" 2>/dev/null
+      git update-index --assume-unchanged "$file" 2>/dev/null
+    done
+    ;;
+  *)
+    echo "Not a valid mode."
+    echo "Use: --track, --untrack"
+    ;;
+  esac
+
+  git config --global http.postBuffer 52428800
+}
+
 show_help() {
   cat <<EOF
 Uso: $0 [opción]
@@ -689,6 +733,7 @@ Opciones modulares:
   --services-desktop  Configura servicios para desktop (sin instalación completa)
   --services-laptop   Configura servicios para laptop (sin instalación completa)
   --dns               Reglas de dns custom
+  --update-tracking   Hace que el repo de dotfiles deje de trackear ciertos recursos específicos
   --help              Muestra este menú
 
 Variables de entorno:
@@ -779,73 +824,122 @@ full_install() {
   fi
 }
 
-case "$1" in
---login)
-  ask_machine_type
-  ask_de_profile
-  ask_autologin
-  setup_login_greeter
-  ;;
---audio)
-  setup_audio
-  ;;
---dotfiles)
-  ask_machine_type
-  setup_dotfiles
-  ;;
---gpu)
-  setup_toggle_gpu
-  ;;
---sudoers)
-  ask_machine_type
-  setup_sudoers
-  ;;
---bgselector)
-  setup_bgselector
-  ;;
---hotspot)
-  setup_hotspot_network
-  ;;
---printers)
-  setup_printers
-  ;;
---dns)
-  setup_custom_dns
-  ;;
---full | "")
-  full_install
-  ;;
---services-desktop)
-  machine_type="desktop"
-  setup_audio
-  setup_mpd_service
-  setup_keyd_service
-  setup_sysctl_gaming
-  setup_fish_shell
-  service_install bluetooth
+[[ $# -eq 0 ]] && set -- --full
 
-  if [[ "$IS_PERSONAL" =~ ^[Yy]$ ]]; then
-    setup_crucial_disk_fstab
-  fi
-  ;;
---services-laptop)
-  machine_type="laptop"
-  setup_audio
-  setup_mpd_service
-  setup_keyd_service
-  setup_sysctl_gaming
-  setup_fish_shell
-  service_install bluetooth
-  setup_autocpufreq
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+  --login)
+    ask_machine_type
+    ask_de_profile
+    ask_autologin
+    setup_login_greeter
+    shift
+    ;;
 
-  if [[ "$IS_PERSONAL" =~ ^[Yy]$ ]]; then
-    setup_crucial_disk_fstab
-    setup_hotspot_network
+  --audio)
+    setup_audio
+    shift
+    ;;
+
+  --dotfiles)
+    ask_machine_type
+    setup_dotfiles
+    shift
+    ;;
+
+  --gpu)
     setup_toggle_gpu
-  fi
-  ;;
---help | *)
-  show_help
-  exit 0
-  ;;
-esac
+    shift
+    ;;
+
+  --sudoers)
+    ask_machine_type
+    setup_sudoers
+    shift
+    ;;
+
+  --bgselector)
+    setup_bgselector
+    shift
+    ;;
+
+  --hotspot)
+    setup_hotspot_network
+    shift
+    ;;
+
+  --printers)
+    setup_printers
+    shift
+    ;;
+
+  --dns)
+    setup_custom_dns
+    shift
+    ;;
+
+  --full)
+    full_install
+    shift
+    ;;
+
+  --services-desktop)
+    machine_type="desktop"
+    setup_audio
+    setup_mpd_service
+    setup_keyd_service
+    setup_sysctl_gaming
+    setup_fish_shell
+    service_install bluetooth
+
+    if [[ "$IS_PERSONAL" =~ ^[Yy]$ ]]; then
+      setup_crucial_disk_fstab
+    fi
+    shift
+    ;;
+
+  --services-laptop)
+    machine_type="laptop"
+    setup_audio
+    setup_mpd_service
+    setup_keyd_service
+    setup_sysctl_gaming
+    setup_fish_shell
+    service_install bluetooth
+    setup_autocpufreq
+
+    if [[ "$IS_PERSONAL" =~ ^[Yy]$ ]]; then
+      setup_crucial_disk_fstab
+      setup_hotspot_network
+      setup_toggle_gpu
+    fi
+    shift
+    ;;
+
+  --update-tracking)
+    shift
+    case "$1" in
+    --track | --untrack)
+      mode="$1"
+      shift
+      ;;
+    *)
+      echo "Error: --update-tracking requiere --track o --untrack" >&2
+      exit 1
+      ;;
+    esac
+    update_repo_tracking "$mode"
+    ;;
+
+  --help)
+    show_help
+    exit 0
+    ;;
+
+  *)
+    echo "Opción desconocida: $1" >&2
+    show_help
+    exit 1
+    ;;
+  esac
+done
