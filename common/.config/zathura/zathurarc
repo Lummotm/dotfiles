@@ -8,3 +8,4 @@ set guioptions none
 
 # Keybinds estilo sioyek (archivo common/.config/zathura/binds)
 include binds
+# include noctaliarc
