@@ -177,8 +177,6 @@ cd "$DOTFILES_DIR" || exit
 files=(
   "common/.config/rofi/colors.rasi"
   "common/.config/waybar/colors.css"
-  "common/.config/zathura/zathurarc"
-  "common/.config/dunst/dunstrc"
   "common/.config/nvim/lazy-lock.json"
   "common/.config/discord/settings.json"
   "common/.config/sioyek/prefs_user.config"
