@@ -45,7 +45,9 @@ fi
   # Now its a standalone script, and automatically creates the desktop shortcuts
   "$HOME"/bin/utils/mount-crucial.sh
   "$HOME"/bin/utils/mount-canon.sh --mount-copy
-  "$HOME/bin/utils/restic-auto.sh"
+  if [[ "$STATUS" == "1" ]]; then
+    "$HOME/bin/utils/restic-auto.sh"
+  fi
 } &
 
 # Legacy from my wallpaper selector

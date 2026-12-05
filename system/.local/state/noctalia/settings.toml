@@ -247,22 +247,22 @@ settings_window_translucent = true
 [theme]
 builtin = "Rosé Pine"
 community_palette = "Creamy Forest"
-mode = "light"
+mode = "auto"
 source = "wallpaper"
-wallpaper_scheme = "m3-content"
+wallpaper_scheme = "vibrant"
 
     [theme.templates]
     builtin_ids = [ "btop", "foot", "gtk3", "gtk4", "kcolorscheme", "kitty", "niri", "qt" ]
     community_ids = [ "zen-browser", "neovim", "sioyek" ]
 
 [wallpaper.default]
-path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0238.JPG"
+path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-puente-sobre-un-estanque-de-nenufares.jpg"
 
 [wallpaper.last]
-path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0238.JPG"
+path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-puente-sobre-un-estanque-de-nenufares.jpg"
 
 [wallpaper.monitors.HDMI-A-1]
-path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-el-tamesis-bajo-westminster.jpg"
+path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-puente-sobre-un-estanque-de-nenufares.jpg"
 
 [wallpaper.monitors.eDP-1]
 path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0238.JPG"

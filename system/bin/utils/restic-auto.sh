@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Backup automático con restic. Muestra el progreso en pantalla y lo guarda en un log.
-# Uso: restic-auto.sh [--setup] [directorio ...]
+# Genera UN solo snapshot (etiqueta "auto") con todas las carpetas dentro.
+# Uso: restic-auto.sh [--setup] [--force] [directorio ...]
 #   --setup      crea el fichero de contraseña (se usa al abrir la terminal)
+#   --force      ignora el límite de "backup reciente" (12 h)
 #   RESTIC_TERM  fuerza un emulador concreto (kitty, foot, gnome-terminal, konsole, xterm...)
 set -uo pipefail
 
@@ -9,6 +11,12 @@ REPO="$HOME/mnt/Crucial_X9/Backups/restic-backups"
 MOUNT_POINT="$HOME/mnt/Crucial_X9"
 PASS_FILE="$HOME/.config/restic/pass"
 LOG="$HOME/.cache/restic-auto.log"
+STAMP="$HOME/.cache/restic-auto.last"        # último backup correcto
+PRUNE_STAMP="$HOME/.cache/restic-auto.prune" # última retención/prune
+MIN_INTERVAL=$((12 * 3600))                  # no repetir backup antes de 12 h
+PRUNE_INTERVAL=$((7 * 24 * 3600))            # forget/prune como máximo 1 vez por semana
+MOUNT_WAIT=60                                # segundos esperando a que monte el disco
+TAG="auto"
 EXCLUDES=(--exclude .venv --exclude __pycache__ --exclude .git)
 
 DEFAULT_DIRS=(
@@ -23,9 +31,14 @@ DEFAULT_DIRS=(
 )
 
 SETUP=0
+FORCE=0
 ARGS=()
 for a in "$@"; do
-  if [[ "$a" == "--setup" ]]; then SETUP=1; else ARGS+=("$a"); fi
+  case "$a" in
+  --setup) SETUP=1 ;;
+  --force) FORCE=1 ;;
+  *) ARGS+=("$a") ;;
+  esac
 done
 
 if ((${#ARGS[@]} > 0)); then DIRS=("${ARGS[@]}"); else DIRS=("${DEFAULT_DIRS[@]}"); fi
@@ -34,6 +47,11 @@ mkdir -p "$(dirname "$LOG")"
 
 # Escribe en pantalla y en el log
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+
+# Segundos desde la última modificación de un fichero (muy grande si no existe)
+age() {
+  if [[ -f "$1" ]]; then echo $(($(date +%s) - $(stat -c %Y "$1"))); else echo 999999999; fi
+}
 
 create_pass_file() {
   local p1 p2
@@ -74,71 +92,96 @@ open_terminal() {
 
 log "=== Inicio de backup restic ==="
 
-# 1. Disco no montado: avisar y salir
-if ! mountpoint -q "$MOUNT_POINT"; then
-  log "Disco no montado en $MOUNT_POINT, backup omitido"
-  notify-send "Backup restic: disco no montado, omitido" -t 500
+# 1. Disco: esperar un poco a que monte; si no, avisar y salir
+waited=0
+while ! mountpoint -q "$MOUNT_POINT"; do
+  if ((waited >= MOUNT_WAIT)); then
+    log "Disco no montado en $MOUNT_POINT tras ${MOUNT_WAIT}s, backup omitido"
+    notify-send "Backup restic: disco no montado, omitido" -t 5000
+    exit 0
+  fi
+  sleep 5
+  waited=$((waited + 5))
+done
+
+# 2. ¿Ya hay un backup reciente?
+if [[ "$SETUP" -eq 0 && "$FORCE" -eq 0 ]] && (($(age "$STAMP") < MIN_INTERVAL)); then
+  log "Backup reciente (<$((MIN_INTERVAL / 3600)) h), omitido"
   exit 0
 fi
 
-# 2. Contraseña
+# 3. Contraseña
 if [[ "$SETUP" -eq 1 ]]; then
   [[ -s "$PASS_FILE" ]] || create_pass_file
 elif [[ ! -s "$PASS_FILE" ]]; then
   log "Falta el fichero de contraseña, abriendo terminal para crearlo"
-  notify-send "Backup restic: falta la contraseña. Abriendo terminal para crearla." -t 500
+  notify-send "Backup restic: falta la contraseña. Abriendo terminal para crearla." -t 5000
   if open_terminal; then
     exit 0
   fi
   log "Sin contraseña y sin terminal disponible"
-  notify-send "Backup restic: no encuentro ningún emulador de terminal" -t 500
+  notify-send "Backup restic: no encuentro ningún emulador de terminal" -t 5000
   exit 1
 fi
 
 export RESTIC_PASSWORD_FILE="$PASS_FILE"
 
-# 3. Repositorio: crearlo solo si no existe
+# 4. Repositorio: crearlo solo si no existe
 if [[ ! -f "$REPO/config" ]]; then
   log "Creando repositorio en $REPO"
-  restic -r "$REPO" init 2>&1 | tee -a "$LOG" || {
+  restic -r "$REPO" init 2>&1 | tee -a "$LOG"
+  if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
     log "No se pudo crear el repositorio"
     exit 1
-  }
+  fi
 fi
 
-# 4. Backup
+# 5. Backup: un único snapshot con todas las carpetas
 cd "$HOME" || exit 1
 errors=0
+existing=()
 for d in "${DIRS[@]}"; do
-  if [[ ! -d "$d" ]]; then
-    log "Saltando: $d (no existe)"
-    continue
-  fi
-  TAG=$(basename "$d" | sed 's/^\.//; s/ /_/g')
-  log "Respaldando: $d (etiqueta: $TAG)"
-  if nice -n 19 restic -r "$REPO" backup "$d" --tag "$TAG" "${EXCLUDES[@]}" 2>&1 | tee -a "$LOG"; then
-    log "OK: $d"
-  else
-    log "Error en: $d"
-    errors=$((errors + 1))
-  fi
+  if [[ -d "$d" ]]; then existing+=("$d"); else log "Saltando: $d (no existe)"; fi
 done
 
-log "Aplicando política de retención"
-if restic -r "$REPO" forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune 2>&1 | tee -a "$LOG"; then
-  log "Retención aplicada"
+if ((${#existing[@]} == 0)); then
+  log "Ninguna carpeta existe, nada que respaldar"
+  exit 1
+fi
+
+log "Respaldando ${#existing[@]} carpetas en un solo snapshot (etiqueta: $TAG)"
+nice -n 19 restic -r "$REPO" backup "${existing[@]}" --tag "$TAG" "${EXCLUDES[@]}" 2>&1 | tee -a "$LOG"
+rc=${PIPESTATUS[0]}
+# 0 = OK, 3 = snapshot creado pero algún archivo no se pudo leer
+if [[ $rc -eq 0 || $rc -eq 3 ]]; then
+  log "Backup OK (código $rc)"
+  touch "$STAMP"
 else
-  log "Error en forget/prune"
+  log "Error en el backup (código $rc)"
   errors=$((errors + 1))
 fi
 
-# 5. Resumen
+# 6. Retención y prune: como máximo una vez por semana, y solo si el backup fue bien
+if ((errors == 0)) && (($(age "$PRUNE_STAMP") > PRUNE_INTERVAL)); then
+  log "Aplicando política de retención"
+  restic -r "$REPO" forget --tag "$TAG" --group-by host,tags \
+    --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune 2>&1 | tee -a "$LOG"
+  if [[ ${PIPESTATUS[0]} -eq 0 ]]; then
+    log "Retención aplicada"
+    touch "$PRUNE_STAMP"
+  else
+    log "Error en forget/prune"
+    errors=$((errors + 1))
+  fi
+fi
+
+# 7. Resumen
 if ((errors > 0)); then
   log "=== Terminado con $errors error(es) ==="
-  notify-send "Backup restic: $errors error(es). Revisa $LOG"
+  notify-send "Backup restic: $errors error(es). Revisa $LOG" -t 8000
 else
   log "=== Terminado sin errores ==="
-  notify-send "Backup restic terminado correctamente"
+  notify-send "Backup restic terminado correctamente" -t 5000
 fi
 
 # Si se abrió en terminal para crear la contraseña, dejarla abierta

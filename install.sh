@@ -241,8 +241,6 @@ update_system_and_yay() {
     return 0
   fi
 
-  sudo reflector --latest 10 --sort rate --protocol https \
-    --country Spain,France,Germany --save /etc/pacman.d/mirrorlist || true
   sudo pacman -Syu --noconfirm --needed base-devel git
 
   if ! command -v yay &>/dev/null; then
@@ -263,6 +261,7 @@ install_all_packages() {
     npm
     # Backups
     restic
+    uv ripdrag
   )
   local PKG_USER_APPS=(
     kitty neovim yazi btop eza fzf zoxide lazygit wikiman man-db man-pages arch-wiki-docs
@@ -982,7 +981,6 @@ full_install() {
   service_install bluetooth
   setup_crucial_disk_fstab
   setup_grub
-  setup_login_greeter
 
   if [[ "$machine_type" == "laptop" ]]; then
     setup_autocpufreq
@@ -1037,7 +1035,7 @@ while [[ $# -gt 0 ]]; do
     ;;
   --login | --dotfiles | --apply | --resources | --audio | --gpu | --sudoers | \
     --bgselector | --hotspot | --printers | --grub | --dns | --full | \
-    --services-desktop | --services-laptop)
+    --services-desktop | --services-laptop | --greeter)
     ACTIONS+=("$1")
     ;;
   *)
@@ -1119,5 +1117,8 @@ for action in "${ACTIONS[@]}"; do
   --update-tracking)
     update_repo_tracking "$TRACKING_MODE"
     ;;
+  --greeter)
+    setup_cool_greeter
+  ;;
   esac
 done
