@@ -8,6 +8,7 @@ function rmount
     end
 
     mkdir -p $dest
+    cd $dest
     echo "Montado en $dest (Ctrl+C para salir)"
     restic -r $repo --password-file ~/.config/restic/pass mount $dest
 end
