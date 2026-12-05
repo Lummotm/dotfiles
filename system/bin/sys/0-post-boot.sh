@@ -45,9 +45,7 @@ fi
   # Now its a standalone script, and automatically creates the desktop shortcuts
   "$HOME"/bin/utils/mount-crucial.sh
   "$HOME"/bin/utils/mount-canon.sh --mount-copy
-  if [[ "$STATUS" == "1" ]]; then
-    "$HOME/bin/utils/restic-auto.sh"
-  fi
+  "$HOME/bin/sys/autobackup-loop.sh"
 } &
 
 # Legacy from my wallpaper selector
@@ -62,12 +60,6 @@ fi
   "$HOME"/bin/utils/parse-books-from-library.py
   "$HOME/bin/utils/create-desktops"
 } &
-
-{
-  "$HOME/bin/sys/autobackup-loop.sh"
-} &
-
-# noctalia &
 
 # Clipboard
 cliphist wipe
