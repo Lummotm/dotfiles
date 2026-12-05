@@ -247,7 +247,7 @@ settings_window_translucent = true
 [theme]
 builtin = "Rosé Pine"
 community_palette = "Creamy Forest"
-mode = "auto"
+mode = "dark"
 source = "wallpaper"
 wallpaper_scheme = "vibrant"
 
