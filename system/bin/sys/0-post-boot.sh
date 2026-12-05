@@ -63,6 +63,10 @@ fi
   "$HOME/bin/utils/create-desktops"
 } &
 
+{
+  "$HOME/bin/sys/autobackup-loop.sh"
+} &
+
 # noctalia &
 
 # Clipboard

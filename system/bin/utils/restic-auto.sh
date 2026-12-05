@@ -13,7 +13,6 @@ PASS_FILE="$HOME/.config/restic/pass"
 LOG="$HOME/.cache/restic-auto.log"
 STAMP="$HOME/.cache/restic-auto.last"        # último backup correcto
 PRUNE_STAMP="$HOME/.cache/restic-auto.prune" # última retención/prune
-MIN_INTERVAL=$((12 * 3600))                  # no repetir backup antes de 12 h
 PRUNE_INTERVAL=$((7 * 24 * 3600))            # forget/prune como máximo 1 vez por semana
 MOUNT_WAIT=60                                # segundos esperando a que monte el disco
 TAG="auto"
@@ -105,13 +104,7 @@ while ! mountpoint -q "$MOUNT_POINT"; do
   waited=$((waited + 5))
 done
 
-# 2. ¿Ya hay un backup reciente?
-if [[ "$SETUP" -eq 0 && "$FORCE" -eq 0 ]] && (($(age "$STAMP") < MIN_INTERVAL)); then
-  log "Backup reciente (<$((MIN_INTERVAL / 3600)) h), omitido"
-  exit 0
-fi
-
-# 3. Contraseña
+# Contraseña
 if [[ "$SETUP" -eq 1 ]]; then
   [[ -s "$PASS_FILE" ]] || create_pass_file
 elif [[ ! -s "$PASS_FILE" ]]; then
@@ -127,7 +120,7 @@ fi
 
 export RESTIC_PASSWORD_FILE="$PASS_FILE"
 
-# 4. Repositorio: crearlo solo si no existe
+# Repositorio: crearlo solo si no existe
 if [[ ! -f "$REPO/config" ]]; then
   log "Creando repositorio en $REPO"
   restic -r "$REPO" init 2>&1 | tee -a "$LOG"
@@ -137,7 +130,7 @@ if [[ ! -f "$REPO/config" ]]; then
   fi
 fi
 
-# 5. Backup: un único snapshot con todas las carpetas
+# Backup: un único snapshot con todas las carpetas
 cd "$HOME" || exit 1
 errors=0
 existing=()
@@ -162,7 +155,7 @@ else
   errors=$((errors + 1))
 fi
 
-# 6. Retención y prune: como máximo una vez por semana, y solo si el backup fue bien
+# Retención y prune: como máximo una vez por semana, y solo si el backup fue bien
 if ((errors == 0)) && (($(age "$PRUNE_STAMP") > PRUNE_INTERVAL)); then
   log "Aplicando política de retención"
   restic -r "$REPO" forget --tag "$TAG" --group-by host,tags \
@@ -176,7 +169,7 @@ if ((errors == 0)) && (($(age "$PRUNE_STAMP") > PRUNE_INTERVAL)); then
   fi
 fi
 
-# 7. Resumen
+# Resumen
 if ((errors > 0)); then
   log "=== Terminado con $errors error(es) ==="
   notify-send "Backup restic: $errors error(es). Revisa $LOG" -t 8000
