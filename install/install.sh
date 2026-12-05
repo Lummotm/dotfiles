@@ -11,14 +11,16 @@ GRUB_FONT_SIZE="${GRUB_FONT_SIZE:-24}"
 
 REPO_URL="https://github.com/Lummotm/dotfiles"
 REPO_DIR="$HOME/dotfiles"
+PACKAGES_FILE="${PACKAGES_FILE:-$REPO_DIR/install/packages.txt}"
 PS3="Introduce el número de tu elección: "
 
-machine_type=""
-gpu_type=""
+machine_type="${MACHINE_TYPE:-}" # laptop | desktop (si no, se detecta)
+gpu_type="${GPU_TYPE:-}"         # amd | intel | nvidia | amd+nvidia ... (si no, se detecta)
 THEME_NAME=""
 TRACKING_MODE=""
 SUDO_KEEPALIVE_PID=""
 ACTIONS=()
+packages=()
 
 TRACKED_FILES=(
   "system/.config/rofi/colors.rasi"
@@ -35,6 +37,31 @@ TRACKED_FILES=(
   "system/.config/kitty/themes/noctalia.conf"
   "system/.config/niri/noctalia.kdl"
   "system/.config/nvim/lua/matugen.lua"
+)
+
+# Carpetas que deben ser reales (no symlinks) para que stow enlace
+# solo los archivos y no pliegue el directorio entero hacia el repo.
+STOW_REAL_DIRS=(
+  ".config/waybar"
+  ".config/rofi"
+  ".config/niri"
+  ".config/dunst"
+  ".config/discord"
+  ".config/zathura"
+  ".config/nvim"
+  ".config/nvim/lua"
+  ".config/sioyek"
+  ".config/noctalia"
+  ".config/btop/themes"
+  ".config/gtk-3.0"
+  ".config/tmux/themes"
+  ".config/yazi/flavors"
+  ".config/kitty/themes"
+  ".local/share/applications"
+  ".local/share/icons"
+  ".local/share/fonts"
+  ".local/share/zoxide"
+  ".local/bin"
 )
 
 # ---------------------------------------------------------------------------
@@ -177,12 +204,13 @@ service_install() {
 # Pide sudo una vez y mantiene el ticket vivo durante la instalación
 start_sudo_keepalive() {
   [[ "$DRY_RUN" == "y" ]] && return 0
+  [[ -n "$SUDO_KEEPALIVE_PID" ]] && return 0
   sudo -v || exit 1
   (
     while true; do
-      sudo -n true
+      sudo -n true 2>/dev/null || exit 0
       sleep 50
-      kill -0 "$$" 2>/dev/null || exit
+      kill -0 "$$" 2>/dev/null || exit 0
     done
   ) &
   SUDO_KEEPALIVE_PID=$!
@@ -250,77 +278,98 @@ update_system_and_yay() {
   fi
 }
 
+# ---------------------------------------------------------------------------
+# Paquetes (lista declarativa en extra/packages.txt)
+# ---------------------------------------------------------------------------
+
+# Imprime los paquetes de una sección de packages.txt, uno por línea
+read_pkg_section() {
+  awk -v sec="$1" '
+    /^[ \t]*\[/ { gsub(/[\[\] \t\r]/, ""); cur = $0; next }
+    cur == sec { sub(/#.*/, ""); for (i = 1; i <= NF; i++) print $i }
+  ' "$PACKAGES_FILE"
+}
+
+# Rellena el array global "packages" según máquina y GPU
+load_packages() {
+  if [[ ! -f "$PACKAGES_FILE" ]]; then
+    error_log "No existe $PACKAGES_FILE (ejecuta --dotfiles primero)"
+    return 1
+  fi
+
+  local sections=(core apps nvim de niri printers) s
+  [[ "$gpu_type" == *amd* ]] && sections+=(amd)
+  [[ "$gpu_type" == *intel* ]] && sections+=(intel)
+  [[ "$gpu_type" == *nvidia* ]] && sections+=(nvidia)
+  [[ "$machine_type" == "laptop" ]] && sections+=(laptop)
+
+  mapfile -t packages < <(for s in "${sections[@]}"; do read_pkg_section "$s"; done | sort -u)
+}
+
+# Imprime todos los paquetes de packages.txt, de cualquier sección (incluida [keep])
+read_pkg_all() {
+  awk '
+    /^[ \t]*\[/ { inside = 1; next }
+    inside { sub(/#.*/, ""); for (i = 1; i <= NF; i++) print $i }
+  ' "$PACKAGES_FILE"
+}
+
+# Paquetes del sistema que NUNCA se tocan, aunque no estén en packages.txt
+PROTECTED_RE='^(base|base-devel|linux[a-z0-9_.+-]*|.*-ucode|grub|efibootmgr|os-prober|networkmanager|sudo|pacman.*|yay.*|paru.*|cachyos-.*|greetd.*|filesystem|systemd.*|btrfs-progs|e2fsprogs|dosfstools|xfsprogs)$'
+
+# Imprime los paquetes instalados explícitamente que no están en packages.txt
+# (en ninguna sección) ni son protegidos
+packages_extras() {
+  [[ -f "$PACKAGES_FILE" ]] || {
+    error_log "No existe $PACKAGES_FILE"; return 1
+  }
+  comm -13 <(read_pkg_all | sort -u) <(pacman -Qqet | sort -u) | grep -Ev "$PROTECTED_RE" || true
+}
+
+packages_diff() {
+  log "Instalados explícitamente pero NO presentes en packages.txt:"
+  packages_extras
+}
+
+# Instala lo que falta y ELIMINA lo que no está en packages.txt (pide confirmación)
+packages_sync() {
+  load_packages || return 1
+  if [[ ${#packages[@]} -eq 0 ]]; then
+    error_log "La lista de paquetes está vacía; se aborta para no borrar nada."
+    return 1
+  fi
+
+  install_all_packages || return 1
+
+  local extras=()
+  mapfile -t extras < <(packages_extras)
+  if [[ ${#extras[@]} -eq 0 ]]; then
+    log "Nada que eliminar: el sistema coincide con packages.txt."
+    return 0
+  fi
+
+  log "Paquetes a ELIMINAR (no están en packages.txt):"
+  printf '  - %s\n' "${extras[@]}"
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: se eliminarían ${#extras[@]} paquetes con pacman -Rns"
+    return 0
+  fi
+
+  # Nunca se confirma solo: con AUTOYES la respuesta por defecto es "no"
+  if ask_yn "¿Eliminar estos ${#extras[@]} paquetes (y sus dependencias huérfanas)?" n; then
+    sudo pacman -Rns --noconfirm "${extras[@]}" || warning_log "No se pudieron eliminar todos (¿dependencias de otros paquetes?)"
+  else
+    log "No se ha eliminado nada."
+  fi
+}
+
 install_all_packages() {
-  local PKG_CORE=(
-    git stow unzip unrar 7zip ncdu fish tmux
-    base-devel pipewire pipewire-alsa pipewire-pulse libpulse
-    starship reflector inotify-tools
-    zip expect bc libgit2 libmpdclient alsa-utils fd
-    # Dependencias NTFS
-    ntfs-3g ntfsprogs curl
-    npm
-    # Backups
-    restic
-    uv ripdrag
-  )
-  local PKG_USER_APPS=(
-    kitty neovim yazi btop eza fzf zoxide lazygit wikiman man-db man-pages arch-wiki-docs
-    vlc vlc-plugin-ffmpeg
-    mpd mpc rmpc mpd-mpris
-    zen-browser-bin yt-dlp
-    keepassxc obsidian-bin anki
-    discord steam proton-ge-custom-bin protonplus heroic-games-launcher-bin atlauncher-bin
-    gamemode gamescope lib32-gamemode
-    calibre-bin
-    udisks2 proton-vpn-gtk-app gimp qpdf transmission-qt
-    perl-image-exiftool imagemagick
-    # Miniaturas en nautilus
-    xapp-mp3-thumbnailer nautilus
-  )
-  local PKG_NVIM_DEPS=(
-    tree-sitter tree-sitter-c tree-sitter-cli tree-sitter-lua
-    tree-sitter-markdown tree-sitter-query tree-sitter-vim tree-sitter-vimdoc
-    python python-pip python-pillow gcc clang make cmake typst nodejs
-  )
-  local PKG_DE_GENERAL=(
-    libxkbcommon-x11 libdecor waybar awww cliphist keyd
-    pywal nwg-look aurutils polkit-gnome tumbler gvfs-mtp
-    qview   # Visor de imágenes
-    foliate # Lector EPUB
-    evince  # Visor de documentos
-    dunst gtk2 betterbird-bin wl-clipboard libnotify bluez-utils
-    qrencode nm-connection-editor xorg-xrandr ddcutil
-    noctalia
-    yad # Selector de color
-  )
-  local PKG_LAPTOP=(brightnessctl auto-cpufreq)
-  local PKG_NIRI=(niri xwayland-satellite xdg-desktop-portal-gnome)
-  local PKG_PRINTERS=(
-    cups cups-pdf system-config-printer cups-pk-helper
-    ghostscript gsfonts # Necesarios para imprimir bien PDFs
-  )
-  local PKG_GPU=()
-
-  if [[ "$gpu_type" == *"amd"* ]]; then
-    PKG_GPU+=(amd-ucode mesa lib32-mesa vulkan-radeon lib32-vulkan-radeon xf86-video-amdgpu linux-firmware-amdgpu)
+  if [[ "$DRY_RUN" == "y" && ! -f "$PACKAGES_FILE" ]]; then
+    log "DRY RUN: $PACKAGES_FILE aún no existe (el repo no está clonado)"
+    return 0
   fi
-  if [[ "$gpu_type" == *"intel"* ]]; then
-    PKG_GPU+=(intel-ucode mesa lib32-mesa vulkan-intel lib32-vulkan-intel)
-  fi
-  if [[ "$gpu_type" == *"nvidia"* ]]; then
-    # Drivers propietarios
-    PKG_GPU+=(nvidia-580xx-dkms nvidia-580xx-settings nvidia-580xx-utils lib32-nvidia-580xx-utils egl-wayland)
-  fi
-
-  local ALL_PACKAGES=(
-    "${PKG_CORE[@]}" "${PKG_USER_APPS[@]}" "${PKG_NVIM_DEPS[@]}"
-    "${PKG_DE_GENERAL[@]}" "${PKG_GPU[@]}" "${PKG_PRINTERS[@]}" "${PKG_NIRI[@]}"
-  )
-  if [[ "$machine_type" == "laptop" ]]; then
-    ALL_PACKAGES+=("${PKG_LAPTOP[@]}")
-  fi
-
-  mapfile -t packages < <(printf '%s\n' "${ALL_PACKAGES[@]}" | sort -u)
+  load_packages || return 1
 
   if [[ "$DRY_RUN" == "y" ]]; then
     log "DRY RUN: Se instalarían ${#packages[@]} paquetes:"
@@ -330,18 +379,48 @@ install_all_packages() {
     return 0
   fi
 
+  command -v yay &>/dev/null || {
+    error_log "yay no está instalado"
+    return 1
+  }
+
   log "Validando disponibilidad de paquetes en repositorios y AUR..."
-  local valid_packages=()
-  local missing_packages=()
+  local valid_packages=() missing_packages=() not_in_repo=()
+  declare -A in_repo=()
+  local pkg
+
+  # 1) Repos oficiales: una sola lectura local, sin red
+  while IFS= read -r pkg; do in_repo["$pkg"]=1; done < <(pacman -Slq)
 
   for pkg in "${packages[@]}"; do
-    if yay -Si "$pkg" &>/dev/null; then
+    if [[ -n "${in_repo[$pkg]:-}" ]]; then
       valid_packages+=("$pkg")
     else
-      missing_packages+=("$pkg")
-      warning_log "No se encontró el paquete '$pkg'. Se omitirá."
+      not_in_repo+=("$pkg")
     fi
   done
+
+  # 2) AUR: una única petición con todos los que faltan
+  if [[ ${#not_in_repo[@]} -gt 0 ]]; then
+    local args=() resp
+    for pkg in "${not_in_repo[@]}"; do
+      args+=(--data-urlencode "arg[]=$pkg")
+    done
+
+    if resp=$(curl -fsS --max-time 20 "https://aur.archlinux.org/rpc/v5/info" "${args[@]}"); then
+      for pkg in "${not_in_repo[@]}"; do
+        if grep -q "\"Name\":\"$pkg\"" <<<"$resp"; then
+          valid_packages+=("$pkg")
+        else
+          missing_packages+=("$pkg")
+          warning_log "No se encontró el paquete '$pkg'. Se omitirá."
+        fi
+      done
+    else
+      warning_log "No se pudo consultar el AUR; se asume que los paquetes restantes existen."
+      valid_packages+=("${not_in_repo[@]}")
+    fi
+  fi
 
   if [[ ${#missing_packages[@]} -gt 0 ]]; then
     log "---------------------------------------------------"
@@ -357,15 +436,15 @@ install_all_packages() {
     return 1
   fi
 
-  log "Instalando paquetes validados con pacman..."
-  sudo pacman -S --needed --noconfirm "${valid_packages[@]}" 2>/dev/null || true
-
-  log "Instalando el resto y los de AUR con yay..."
+  log "Instalando paquetes con yay (repos + AUR)..."
   set +e
-  yay -S --needed --noconfirm \
+  yay -S --needed --noconfirm --ask=4 \
     --answerclean None --answerdiff None --answeredit None --answerupgrade None \
     "${valid_packages[@]}"
+  local rc=$?
   set -e
+  [[ $rc -ne 0 ]] && warning_log "yay terminó con errores (código $rc). Revisa la salida."
+  return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -388,11 +467,74 @@ setup_dotfiles() {
     -exec sed -i "s/davidn/$USER/g" {} + 2>/dev/null || true
 }
 
+setup_git_config() {
+  log "Configurando git..."
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: git config --global http.postBuffer 52428800"
+    return 0
+  fi
+
+  git config --global http.postBuffer 52428800
+}
+
+update_repo_tracking() {
+  local STATE="$1"
+
+  cd "$REPO_DIR" || return 1
+
+  case "$STATE" in
+  "--track")
+    for file in "${TRACKED_FILES[@]}"; do
+      git update-index --no-skip-worktree "$file" 2>/dev/null || true
+      git update-index --no-assume-unchanged "$file" 2>/dev/null || true
+    done
+    ;;
+  "--untrack")
+    for file in "${TRACKED_FILES[@]}"; do
+      git update-index --skip-worktree "$file" 2>/dev/null || true
+      git update-index --assume-unchanged "$file" 2>/dev/null || true
+    done
+    ;;
+  esac
+}
+
+ensure_real_dirs() {
+  log "Creando carpetas reales para evitar el plegado de stow..."
+
+  local dirs=("${STOW_REAL_DIRS[@]}") f
+  # Las carpetas de los archivos generados por temas también deben ser reales
+  for f in "${TRACKED_FILES[@]}"; do
+    f="${f#system/}"
+    dirs+=("$(dirname "$f")")
+  done
+
+  local d part cur
+  local -a parts
+  while IFS= read -r d; do
+    cur="$HOME"
+    IFS=/ read -ra parts <<<"$d"
+    for part in "${parts[@]}"; do
+      cur="$cur/$part"
+      # Un symlink al repo (stow plegado de antes) se sustituye por carpeta real
+      if [[ -L "$cur" && "$(readlink "$cur")" == *dotfiles/* ]]; then
+        rm -f "$cur"
+      fi
+      [[ -d "$cur" ]] || mkdir -p "$cur"
+    done
+  done < <(printf '%s\n' "${dirs[@]}" | sort -u)
+
+  # Limpia symlinks rotos de ejecuciones anteriores
+  find "$HOME/.local/share" -xtype l -delete 2>/dev/null || true
+}
+
 setup_apply() {
   local theme="${THEME_NAME:-vertbar-bordered}"
   log "Aplicando dotfiles comunes y tema $theme..."
 
   if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: Creando carpetas reales para stow"
+    log "DRY RUN: Marcando archivos de tema como skip-worktree"
     log "DRY RUN: Enlazando system con stow y aplicando tema $theme"
     return 0
   fi
@@ -404,11 +546,13 @@ setup_apply() {
 
   cd "$REPO_DIR" || return 1
 
+  update_repo_tracking --untrack
+
   [ -f extra/mimeapps.list ] && cp extra/mimeapps.list "$HOME/.config/mimeapps.list"
   cp extra/bashrc "$HOME/.bashrc"
 
-  mkdir -p "$HOME/.config" "$HOME/.local/share"/{applications,icons,fonts,zoxide} \
-    "$HOME/.local/bin" "$HOME/.themes" "$HOME/temp"
+  mkdir -p "$HOME/.config" "$HOME/.themes" "$HOME/temp"
+  ensure_real_dirs
 
   if ! stow --target="$HOME" --ignore='opencode\.desktop' -S system; then
     error_log "Falló stow de system"
@@ -456,27 +600,6 @@ setup_resources() {
   fc-cache -f >/dev/null
   update-desktop-database "$HOME/.local/share/applications/" >/dev/null 2>&1 || true
   log "Recursos extraídos."
-}
-
-update_repo_tracking() {
-  local STATE="$1"
-
-  cd "$REPO_DIR" || return 1
-
-  case "$STATE" in
-  "--track")
-    for file in "${TRACKED_FILES[@]}"; do
-      git update-index --no-skip-worktree "$file" 2>/dev/null || true
-      git update-index --no-assume-unchanged "$file" 2>/dev/null || true
-    done
-    ;;
-  "--untrack")
-    for file in "${TRACKED_FILES[@]}"; do
-      git update-index --skip-worktree "$file" 2>/dev/null || true
-      git update-index --assume-unchanged "$file" 2>/dev/null || true
-    done
-    ;;
-  esac
 }
 
 # ---------------------------------------------------------------------------
@@ -912,9 +1035,12 @@ Cada opción lleva su sección a su estado. Se ejecutan en el orden en que las e
 
   --full              Instalación completa (detecta portátil y GPU)
   --login             Configura el gestor de sesión (greetd)
-  --dotfiles          Clona el repo de dotfiles
+  --dotfiles          Clona el repo de dotfiles y configura git
   --apply             Enlaza system con stow y aplica un tema
   --theme <nombre>    Tema para --apply (por defecto: vertbar-bordered)
+  --packages          Instala/actualiza los paquetes de extra/packages.txt
+  --packages-diff     Muestra paquetes instalados que no están en packages.txt
+  --packages-sync     Instala lo que falta y elimina lo que no está en packages.txt (pide confirmación)
   --resources         Extrae fuentes, iconos y temas desde resources.7z
   --audio             Exclusión de Discord en PipeWire
   --gpu               Scripts de GPU (solo portátil)
@@ -934,12 +1060,16 @@ Variables de entorno:
   DRY_RUN=y           Simula la ejecución sin hacer cambios reales
   HOTSPOT_PSK=...     Contraseña del hotspot (por defecto: ThinkingRock123)
   GRUB_FONT_SIZE=...  Tamaño de fuente de GRUB (por defecto: 24)
+  PACKAGES_FILE=...   Lista de paquetes (por defecto: extra/packages.txt)
+  MACHINE_TYPE=...    laptop | desktop (por defecto: se detecta por la batería)
+  GPU_TYPE=...        amd, intel, nvidia, amd+nvidia... (por defecto: se detecta con lspci)
 
 Ejemplos:
   $0 --full
   AUTOYES=y $0 --full
   DRY_RUN=y $0 --full
   $0 --dotfiles --apply --theme noctalia
+  $0 --packages
 EOF
 }
 
@@ -964,8 +1094,9 @@ full_install() {
   check_basics
   setup_pacman
   update_system_and_yay
-  install_all_packages
   setup_dotfiles
+  setup_git_config
+  install_all_packages
   setup_apply
   setup_resources
   setup_sysctl_gaming
@@ -1033,9 +1164,9 @@ while [[ $# -gt 0 ]]; do
     show_help
     exit 0
     ;;
-  --login | --dotfiles | --apply | --resources | --audio | --gpu | --sudoers | \
-    --bgselector | --hotspot | --printers | --grub | --dns | --full | \
-    --services-desktop | --services-laptop | --greeter)
+  --login | --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --resources | \
+    --audio | --gpu | --sudoers | --bgselector | --hotspot | --printers | \
+    --grub | --dns | --full | --services-desktop | --services-laptop | --greeter)
     ACTIONS+=("$1")
     ;;
   *)
@@ -1056,9 +1187,27 @@ for action in "${ACTIONS[@]}"; do
     ;;
   --dotfiles)
     setup_dotfiles
+    setup_git_config
     ;;
   --apply)
     setup_apply
+    ;;
+  --packages)
+    detect_machine_type
+    detect_gpu
+    start_sudo_keepalive
+    install_all_packages
+    ;;
+  --packages-diff)
+    detect_machine_type
+    detect_gpu
+    packages_diff
+    ;;
+  --packages-sync)
+    detect_machine_type
+    detect_gpu
+    start_sudo_keepalive
+    packages_sync
     ;;
   --resources)
     setup_resources
@@ -1119,6 +1268,6 @@ for action in "${ACTIONS[@]}"; do
     ;;
   --greeter)
     setup_cool_greeter
-  ;;
+    ;;
   esac
 done
