@@ -17,7 +17,7 @@ MIN_INTERVAL=$((12 * 3600))                  # no repetir backup antes de 12 h
 PRUNE_INTERVAL=$((7 * 24 * 3600))            # forget/prune como máximo 1 vez por semana
 MOUNT_WAIT=60                                # segundos esperando a que monte el disco
 TAG="auto"
-EXCLUDES=(--exclude .venv --exclude __pycache__ --exclude .git)
+EXCLUDES=(--exclude .venv --exclude __pycache__)
 
 DEFAULT_DIRS=(
   "$HOME/Documents"
