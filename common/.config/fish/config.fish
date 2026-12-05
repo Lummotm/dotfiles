@@ -7,6 +7,7 @@ set --erase --universal fish_key_bindings
 
 # PATH
 set -gx PATH ~/.cargo/bin ~/.local/bin $PATH
+set -x RESTIC_PASSWORD_FILE $HOME/.config/restic/pass
 
 # Variables de entorno globales
 if type -q nvim
