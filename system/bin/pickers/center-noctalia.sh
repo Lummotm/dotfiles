@@ -25,7 +25,7 @@ declare -A ACTIONS=(
   [Notes]="$P/notes.sh"
   [Documents]="$P/document-opener.sh"
   [Themes]="$P/theme-selector.sh"
-  [Backup]="$HOME/bin/utils/restic-auto.sh"
+  [Backup]=run_backup
 )
 
 # Charge Mode: solo en portatil enchufado
@@ -34,6 +34,10 @@ if compgen -G "/sys/class/power_supply/BAT*" >/dev/null &&
   ORDER+=("Charge Mode")
   ACTIONS["Charge Mode"]="$HOME/bin/sys/battery-mode-check.sh"
 fi
+
+run_backup() {
+  setsid -f "$HOME/bin/utils/restic-auto.sh" --force >/dev/null 2>&1
+}
 
 trim() {
   local s="${1#"${1%%[![:space:]]*}"}"
