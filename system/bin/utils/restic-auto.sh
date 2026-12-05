@@ -28,6 +28,7 @@ DEFAULT_DIRS=(
   "$HOME/.ssh"
   "$HOME/Projects/univ"
   "$HOME/Projects/learning-projects"
+  "$HOME/.local/share/com.github.johnfactotum.Foliate/library/"
 )
 
 SETUP=0
