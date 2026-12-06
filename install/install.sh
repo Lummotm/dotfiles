@@ -1166,7 +1166,7 @@ while [[ $# -gt 0 ]]; do
     ;;
   --login | --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --resources | \
     --audio | --gpu | --sudoers | --bgselector | --hotspot | --printers | \
-    --grub | --dns | --full | --services-desktop | --services-laptop | --greeter)
+    --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd)
     ACTIONS+=("$1")
     ;;
   *)
@@ -1268,6 +1268,9 @@ for action in "${ACTIONS[@]}"; do
     ;;
   --greeter)
     setup_cool_greeter
+    ;;
+  --keyd)
+    setup_keyd_service
     ;;
   esac
 done
