@@ -2,6 +2,7 @@
 
 DATE=$(date '+%Y%m%d_%H%M%S')
 RECORDING_DIR="$HOME/Videos/Recordings/"
+mkdir -p $RECORDING_DIR
 
 if ! command -v wf-recorder &>/dev/null; then
   echo "wf-recorder no está instalado. Instalando vía pacman..."
