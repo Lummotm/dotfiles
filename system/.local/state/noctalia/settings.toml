@@ -183,11 +183,12 @@ save_path = "/home/davidn/Documents/Noctes-notes"
 tilt = false
 
 [plugin_settings."yuuto/arch-updater"]
+auto_check_hours = 168
 config_notify = false
 update_mode = "background"
 
 [plugins]
-enabled = [ "remo/noctes", "dotnetrob/cat", "yuuto/arch-updater", "Lummotm/keepass", "noctalia/timer" ]
+enabled = [ "remo/noctes", "dotnetrob/cat", "yuuto/arch-updater", "Lummotm/keepass", "noctalia/timer", "snowballons/grabit" ]
 
 [shell]
 avatar_path = "/home/davidn/Pictures/Beibis/A kiot cat.jpg"
@@ -278,6 +279,8 @@ show_progress = true
 title_scroll = "always"
 
 [widget.widget]
+config_badge = false
+hide_on_empty = true
 type = "yuuto/arch-updater:widget"
 
 [widget.workspaces]
