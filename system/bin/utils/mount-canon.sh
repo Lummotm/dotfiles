@@ -35,19 +35,28 @@ DEVICE="$(blkid -L "CANON_DC")"
 
 mkdir -p "$HOME/logs"
 log() { echo "[$(date '+%H:%M:%S')] [CANON] $1" >>"$LOG_FILE"; }
+# Reutiliza el ID real que asigna el servidor, guardado por canal (card / video).
+# Va en un archivo porque las barras de progreso se envían desde subshells.
+send_notification() {
+  local file="${XDG_RUNTIME_DIR:-/tmp}/canon_notify_$1" id
+  shift
+  command -v notify-send >/dev/null || return 0
+  id=$(cat "$file" 2>/dev/null)
+  notify-send -p ${id:+-r "$id"} "$@" >"$file"
+}
+rm -f "${XDG_RUNTIME_DIR:-/tmp}"/canon_notify_{card,video}
+
 notification() {
-  [[ -x "$(command -v notify-send)" ]] && notify-send -r 99 -t 1000 -u low "$1" "$2" -i "${3:-camera-photo}"
+  send_notification card -t 1000 -u low "$1" "$2" -i "${3:-camera-photo}"
 }
 
 # Notificación con barra de progreso (dunst, mako, etc. leen int:value)
 notify_progress() {
-  [[ -x "$(command -v notify-send)" ]] &&
-    notify-send -r 99 -t 15000 -u low -h "int:value:$1" "Sincronizando... $1%" "$2" -i camera-photo
+  send_notification card -t 15000 -u low -h "int:value:$1" "Sincronizando... $1%" "$2" -i camera-photo
 }
 
 notify_video() {
-  command -v notify-send >/dev/null &&
-    notify-send -r 98 -t 15000 -u low -h "int:value:$1" "$2" "$3" -i video-x-generic
+  send_notification video -t 15000 -u low -h "int:value:$1" "$2" "$3" -i video-x-generic
 }
 
 # Lee la salida de --info=progress2 y notifica como mucho cada 2 s
@@ -113,12 +122,52 @@ sync_photos() {
   return "$status"
 }
 
+on_ac() {
+  local ps
+  for ps in /sys/class/power_supply/*; do
+    [[ $(cat "$ps/type" 2>/dev/null) == "Mains" && $(cat "$ps/online" 2>/dev/null) == 1 ]] && return 0
+  done
+  return 1
+}
+
+# Prueba a codificar un fotograma con los ajustes elegidos
+test_encoder() {
+  ffmpeg -nostdin -v error "${ENC_PRE[@]}" -f lavfi -i color=s=1280x720 \
+    -frames:v 1 "${ENC_OPTS[@]}" -f null - >/dev/null 2>>"$LOG_FILE"
+}
+
+# Enchufado: NVIDIA. Con batería: AMD integrada. Si falla: CPU.
+pick_encoder() {
+  local node
+  ENC_PRE=()
+  if on_ac; then
+    ENC_NAME="NVIDIA"
+    ENC_PRE=(-hwaccel cuda)
+    ENC_OPTS=(-c:v h264_nvenc -preset p5 -tune hq -rc vbr -cq 24 -b:v 0 -pix_fmt yuv420p)
+    test_encoder && return
+  else
+    for node in /sys/class/drm/renderD*; do
+      [[ $(cat "$node/device/vendor" 2>/dev/null) == "0x1002" ]] || continue
+      ENC_NAME="AMD"
+      ENC_PRE=(-vaapi_device "/dev/dri/${node##*/}")
+      ENC_OPTS=(-vf "format=nv12,hwupload" -c:v h264_vaapi -rc_mode CQP -qp 24)
+      test_encoder && return
+    done
+  fi
+  ENC_NAME="CPU"
+  ENC_PRE=()
+  ENC_OPTS=(-c:v libx264 -crf 22 -preset medium -pix_fmt yuv420p)
+}
+
 convert_videos() {
   local mov out tmp name dur key value pct last
   command -v ffmpeg >/dev/null || {
     log "ERROR: ffmpeg no instalado."
     return 1
   }
+
+  # Ctrl+C: borra el archivo a medias y sale, sin pasar al siguiente vídeo
+  trap 'rm -f "$tmp"; log "Conversión cancelada."; exit 130' INT TERM
 
   while IFS= read -r -d '' mov; do
     out="${mov%.*}.mp4"
@@ -129,11 +178,12 @@ convert_videos() {
     dur=${dur%.*}
     [[ $dur =~ ^[1-9][0-9]*$ ]] || dur=1
     last=$SECONDS
-    log "Convirtiendo $name..."
-    notify_video 0 "Convirtiendo... 0%" "$name"
+    pick_encoder
+    log "Convirtiendo $name con $ENC_NAME..."
+    notify_video 0 "Convirtiendo ($ENC_NAME)... 0%" "$name"
 
-    ffmpeg -nostdin -y -v error -nostats -progress pipe:1 -i "$mov" \
-      -map_metadata 0 -c:v libx264 -crf 22 -preset medium -pix_fmt yuv420p \
+    nice -n 19 ffmpeg -nostdin -y -v error -nostats -progress pipe:1 \
+      "${ENC_PRE[@]}" -i "$mov" -map_metadata 0 "${ENC_OPTS[@]}" \
       -c:a aac -b:a 128k -movflags +faststart -f mp4 "$tmp" 2>>"$LOG_FILE" |
       while IFS='=' read -r key value; do
         [[ $key == out_time_us && $value =~ ^[0-9]+$ ]] || continue
@@ -141,7 +191,7 @@ convert_videos() {
         last=$SECONDS
         pct=$((value / 10000 / dur))
         ((pct > 100)) && pct=100
-        notify_video "$pct" "Convirtiendo... $pct%" "$name"
+        notify_video "$pct" "Convirtiendo ($ENC_NAME)... $pct%" "$name"
       done
 
     if ((PIPESTATUS[0] == 0)); then
