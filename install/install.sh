@@ -351,17 +351,26 @@ pkg_add() {
     printf '\n[%s]\n' "$section" >>"$PACKAGES_FILE"
   fi
 
-  # 4. Insertar cada paquete nuevo justo debajo de [section] (o al final de esa sección)
-  for p in "${to_add[@]}"; do
-    awk -v sec="$section" -v pkg="$p" '
-      BEGIN { in_sec = 0; added = 0 }
-      /^[ \t]*\[/ {
-        if (in_sec && !added) { print pkg; added = 1 }
-        in_sec = ($0 ~ "^[ \\t]*\\[" sec "\\]")
+  # 4. Insertar paquetes nuevos al final de [section] (uno por línea)
+  local new_lines
+  new_lines=$(printf '%s\n' "${to_add[@]}")
+
+  awk -v sec="$section" -v block="$new_lines" '
+    BEGIN { in_sec = 0; inserted = 0 }
+    /^[[:space:]]*\[/ {
+      if (in_sec && !inserted) {
+        print block
+        inserted = 1
       }
-      { print }
-      END { if (in_sec && !added) print pkg }
-    ' "$PACKAGES_FILE" >"${PACKAGES_FILE}.tmp" && mv "${PACKAGES_FILE}.tmp" "$PACKAGES_FILE"
+      in_sec = ($0 ~ "^[[:space:]]*\\[" sec "\\][[:space:]]*$")
+    }
+    { print }
+    END {
+      if (in_sec && !inserted) print block
+    }
+  ' "$PACKAGES_FILE" >"${PACKAGES_FILE}.tmp" && mv "${PACKAGES_FILE}.tmp" "$PACKAGES_FILE"
+
+  for p in "${to_add[@]}"; do
     log "Añadido '$p' a [$section] en packages.txt"
   done
 }
