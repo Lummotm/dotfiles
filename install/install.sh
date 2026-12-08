@@ -279,7 +279,7 @@ update_system_and_yay() {
 }
 
 # ---------------------------------------------------------------------------
-# Paquetes (lista declarativa en extra/packages.txt)
+# Paquetes (lista declarativa en install/packages.txt)
 # ---------------------------------------------------------------------------
 
 # Imprime los paquetes de una sección de packages.txt, uno por línea
@@ -314,8 +314,117 @@ read_pkg_all() {
   ' "$PACKAGES_FILE"
 }
 
-# Paquetes del sistema que NUNCA se tocan, aunque no estén en packages.txt
-PROTECTED_RE='^(base|base-devel|linux[a-z0-9_.+-]*|.*-ucode|grub|efibootmgr|os-prober|networkmanager|sudo|pacman.*|yay.*|paru.*|cachyos-.*|greetd.*|filesystem|systemd.*|btrfs-progs|e2fsprogs|dosfstools|xfsprogs)$'
+# Instala paquetes con yay y los añade a la sección indicada de packages.txt si no existen
+pkg_add() {
+  local section="${1:-misc}"
+  shift
+  local pkgs=("$@")
+
+  if [[ ${#pkgs[@]} -eq 0 ]]; then
+    error_log "Debes indicar al menos un paquete para instalar."
+    return 1
+  fi
+
+  # 1. Instalar con yay (si falla o cancelas, no toca packages.txt)
+  yay -S "${pkgs[@]}" || return 1
+
+  # 2. Comprobar qué paquetes ya existen en alguna sección de packages.txt
+  declare -A existing=()
+  local p
+  while IFS= read -r p; do
+    [[ -n "$p" ]] && existing["$p"]=1
+  done < <(read_pkg_all)
+
+  local to_add=()
+  for p in "${pkgs[@]}"; do
+    if [[ -n "${existing[$p]:-}" ]]; then
+      log "'$p' ya estaba en packages.txt."
+    else
+      to_add+=("$p")
+    fi
+  done
+
+  [[ ${#to_add[@]} -eq 0 ]] && return 0
+
+  # 3. Si la sección no existe, crearla al final del archivo
+  if ! grep -Eq "^\[${section}\]" "$PACKAGES_FILE"; then
+    printf '\n[%s]\n' "$section" >>"$PACKAGES_FILE"
+  fi
+
+  # 4. Insertar cada paquete nuevo justo debajo de [section] (o al final de esa sección)
+  for p in "${to_add[@]}"; do
+    awk -v sec="$section" -v pkg="$p" '
+      BEGIN { in_sec = 0; added = 0 }
+      /^[ \t]*\[/ {
+        if (in_sec && !added) { print pkg; added = 1 }
+        in_sec = ($0 ~ "^[ \\t]*\\[" sec "\\]")
+      }
+      { print }
+      END { if (in_sec && !added) print pkg }
+    ' "$PACKAGES_FILE" >"${PACKAGES_FILE}.tmp" && mv "${PACKAGES_FILE}.tmp" "$PACKAGES_FILE"
+    log "Añadido '$p' a [$section] en packages.txt"
+  done
+}
+
+# Elimina paquetes con yay -Rns y los borra de packages.txt
+pkg_del() {
+  local pkgs=("$@")
+
+  if [[ ${#pkgs[@]} -eq 0 ]]; then
+    error_log "Debes indicar al menos un paquete para eliminar."
+    return 1
+  fi
+
+  if [[ ! -f "$PACKAGES_FILE" ]]; then
+    error_log "No existe $PACKAGES_FILE"
+    return 1
+  fi
+
+  # 1. Desinstalar con yay -Rns (si falla o cancelas, no toca packages.txt)
+  yay -Rns "${pkgs[@]}" || return 1
+
+  # 2. Quitar los paquetes eliminados de packages.txt
+  local p
+  for p in "${pkgs[@]}"; do
+    # Borra líneas que contengan solo ese paquete (con o sin espacios/comentario al final)
+    sed -i -E "/^[[:space:]]*${p}[[:space:]]*(#.*)?$/d" "$PACKAGES_FILE"
+    log "Eliminado '$p' de packages.txt (si figuraba allí)."
+  done
+}
+
+# Paquetes del sistema que NUNCA se tocan, aunque no estén en packages.txt.
+# Cada entrada es una regex (grep -E) que debe coincidir con el nombre completo.
+PROTECTED_PATTERNS=(
+  # Base y kernel
+  'base' 'base-devel' 'linux[a-z0-9_.+-]*' 'filesystem' 'systemd.*'
+  '.*-ucode' '.*-firmware'
+
+  # Arranque
+  'grub' 'grub-.*' 'efibootmgr' 'efitools' 'os-prober'
+
+  # Gestores de paquetes, sudo y distro
+  'sudo' 'pacman.*' 'yay.*' 'paru.*' 'cachyos-.*' 'rebuild-detector'
+
+  # Red
+  'networkmanager' 'netctl' 'inetutils' 'ethtool' 'nfs-utils' 'ntp' 'xl2tpd'
+
+  # Sistemas de ficheros y discos
+  '.*-progs' 'e2fsprogs' 'dosfstools' 'xfsprogs' 'jfsutils'
+  'dmraid' 'fsarchiver' 'hdparm' 'lsscsi' 'sg3_utils'
+
+  # Hardware y diagnóstico
+  'hwinfo' 'hwdetect' 'bluez-.*' 'switcheroo-control' 'haveged' 'accountsservice'
+
+  # Sesión
+  'greetd.*'
+
+  # Fuentes de sistema
+  'cantarell-fonts' 'awesome-terminal-fonts' 'noto-color-emoji.*'
+)
+PROTECTED_RE="^($(
+  IFS='|'
+  echo "${PROTECTED_PATTERNS[*]}"
+))$"
 
 # Imprime los paquetes instalados explícitamente que no están en packages.txt
 # (en ninguna sección) ni son protegidos
@@ -326,9 +435,26 @@ packages_extras() {
   comm -13 <(read_pkg_all | sort -u) <(pacman -Qqet | sort -u) | grep -Ev "$PROTECTED_RE" || true
 }
 
+# Imprime la lista de "Optional For" de un paquete instalado (vacío si ninguna)
+optional_for() {
+  LC_ALL=C pacman -Qi "$1" | awk '
+    /^Optional For/ { f = 1; sub(/^[^:]*: */, ""); line = $0; next }
+    f && /^ /       { gsub(/^ +/, ""); line = line " " $0; next }
+    f               { exit }
+    END             { if (line != "None") print line }'
+}
+
 packages_diff() {
   log "Instalados explícitamente pero NO presentes en packages.txt:"
-  packages_extras
+  local pkg opt
+  while IFS= read -r pkg; do
+    opt=$(optional_for "$pkg")
+    if [[ -n "$opt" ]]; then
+      echo "$pkg  (opcional de: $opt)"
+    else
+      echo "$pkg"
+    fi
+  done < <(packages_extras)
 }
 
 # Instala lo que falta y ELIMINA lo que no está en packages.txt (pide confirmación)
@@ -350,6 +476,23 @@ packages_sync() {
 
   log "Paquetes a ELIMINAR (no están en packages.txt):"
   printf '  - %s\n' "${extras[@]}"
+
+  # Simula -Rns para mostrar también las dependencias huérfanas que arrastraría
+  local full dragged=()
+  if full=$(pacman -Rsp --print-format '%n' "${extras[@]}" 2>&1); then
+    mapfile -t dragged < <(comm -13 \
+      <(printf '%s\n' "${extras[@]}" | sort -u) \
+      <(sort -u <<<"$full"))
+    if [[ ${#dragged[@]} -gt 0 ]]; then
+      log "Además se eliminarían estas dependencias huérfanas:"
+      printf '  - %s\n' "${dragged[@]}"
+    fi
+  else
+    warning_log "pacman no puede eliminar el conjunto tal cual:"
+    echo "$full"
+    log "No se elimina nada. Revisa los paquetes o añádelos a packages.txt."
+    return 0
+  fi
 
   if [[ "$DRY_RUN" == "y" ]]; then
     log "DRY RUN: se eliminarían ${#extras[@]} paquetes con pacman -Rns"
@@ -1038,7 +1181,7 @@ Cada opción lleva su sección a su estado. Se ejecutan en el orden en que las e
   --dotfiles          Clona el repo de dotfiles y configura git
   --apply             Enlaza system con stow y aplica un tema
   --theme <nombre>    Tema para --apply (por defecto: vertbar-bordered)
-  --packages          Instala/actualiza los paquetes de extra/packages.txt
+  --packages          Instala/actualiza los paquetes de install/packages.txt
   --packages-diff     Muestra paquetes instalados que no están en packages.txt
   --packages-sync     Instala lo que falta y elimina lo que no está en packages.txt (pide confirmación)
   --resources         Extrae fuentes, iconos y temas desde resources.7z
@@ -1060,7 +1203,7 @@ Variables de entorno:
   DRY_RUN=y           Simula la ejecución sin hacer cambios reales
   HOTSPOT_PSK=...     Contraseña del hotspot (por defecto: ThinkingRock123)
   GRUB_FONT_SIZE=...  Tamaño de fuente de GRUB (por defecto: 24)
-  PACKAGES_FILE=...   Lista de paquetes (por defecto: extra/packages.txt)
+  PACKAGES_FILE=...   Lista de paquetes (por defecto: install/packages.txt)
   MACHINE_TYPE=...    laptop | desktop (por defecto: se detecta por la batería)
   GPU_TYPE=...        amd, intel, nvidia, amd+nvidia... (por defecto: se detecta con lspci)
 
@@ -1164,10 +1307,27 @@ while [[ $# -gt 0 ]]; do
     show_help
     exit 0
     ;;
+  --pkg-add)
+    shift
+    PKG_ADD_SECTION="misc" # Sección por defecto (cámbiala a "apps" si prefieres)
+    if [[ "${1:-}" == --section=* ]]; then
+      PKG_ADD_SECTION="${1#*=}"
+      shift
+    fi
+    PKG_ADD_LIST=("$@")
+    ACTIONS+=("--pkg-add")
+    break # Consume el resto de argumentos como nombres de paquetes
+    ;;
   --login | --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --resources | \
     --audio | --gpu | --sudoers | --bgselector | --hotspot | --printers | \
     --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd)
     ACTIONS+=("$1")
+    ;;
+  --pkg-del)
+    shift
+    PKG_DEL_LIST=("$@")
+    ACTIONS+=("--pkg-del")
+    break
     ;;
   *)
     echo "Opción desconocida: $1" >&2
@@ -1271,6 +1431,12 @@ for action in "${ACTIONS[@]}"; do
     ;;
   --keyd)
     setup_keyd_service
+    ;;
+  --pkg-add)
+    pkg_add "$PKG_ADD_SECTION" "${PKG_ADD_LIST[@]}"
+    ;;
+  --pkg-del)
+    pkg_del "${PKG_DEL_LIST[@]}"
     ;;
   esac
 done

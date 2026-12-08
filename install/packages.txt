@@ -60,9 +60,9 @@ obsidian-bin
 anki
 discord
 steam
+heroic-games-launcher
 proton-ge-custom-bin
 protonplus
-heroic-games-launcher-bin
 atlauncher-bin
 gamemode
 gamescope
@@ -72,11 +72,14 @@ udisks2
 proton-vpn-gtk-app
 gimp
 qpdf
-transmission-qt
 perl-image-exiftool
 imagemagick
 xapp-mp3-thumbnailer
 nautilus
+ufw
+xorg-xkill # legacy for xorg
+xorg-xinput
+pv # cool af pipe viewer for bash
 
 [nvim]
 tree-sitter
@@ -100,8 +103,6 @@ nodejs
 [de]
 libxkbcommon-x11
 libdecor
-waybar
-awww
 cliphist
 keyd
 pywal
@@ -125,7 +126,14 @@ ddcutil
 noctalia
 yad
 zathura
+cage # needed for fgreeter
+grabit-bin # coolaf screenshot tool with niri
+transmission-qt
+gst-plugins-ugly # for streaming, stuff like discord
 
+
+# This ones are installed via yay like the default package manager
+[manual]
 
 [niri]
 niri
@@ -168,3 +176,36 @@ nvidia-580xx-settings
 nvidia-580xx-utils
 lib32-nvidia-580xx-utils
 egl-wayland
+libva-nvidia-driver
+
+[keep]
+accountsservice
+alsa-firmware
+sof-firmware
+bluez-hid2hci
+cpupower
+dmraid
+efitools
+ethtool
+ex-vi-compat
+fsarchiver
+grub-hook
+haveged
+hdparm
+hwdetect
+hwinfo
+inetutils
+jfsutils
+lsscsi
+netctl
+nfs-utils
+ntp
+sg3_utils
+xl2tpd
+switcheroo-control
+rebuild-detector
+noto-color-emoji-fontconfig
+cantarell-fonts
+awesome-terminal-fonts
+ttf-opensans
+libwnck3
