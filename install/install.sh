@@ -16,6 +16,7 @@ PS3="Introduce el número de tu elección: "
 
 machine_type="${MACHINE_TYPE:-}" # laptop | desktop (si no, se detecta)
 gpu_type="${GPU_TYPE:-}"         # amd | intel | nvidia | amd+nvidia ... (si no, se detecta)
+GREETER="${GREETER:-}"           # noctalia | fgreeter (si no, depende del tipo de máquina)
 THEME_NAME=""
 TRACKING_MODE=""
 SUDO_KEEPALIVE_PID=""
@@ -981,29 +982,44 @@ setup_autocpufreq() {
 }
 
 setup_toggle_gpu() {
-  log "Configurando scripts de GPU (portátil)..."
+  log "Configurando supergfxctl (GPU híbrida, portátil)..."
 
   if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Copiando gpu-check, gpu-toggle y gpu-wrapper a /usr/local/bin/"
-    log "DRY RUN: Aplicando reglas sudoers para GPU"
+    log "DRY RUN: Instalando supergfxctl, copiando gpu-check y habilitando supergfxd"
+    log "DRY RUN: Eliminando gpu-toggle, gpu-wrapper y gpu-rules antiguos"
     return 0
   fi
 
-  if sudo cp "$REPO_DIR/extra/bin/gpu-check" /usr/local/bin/gpu-check 2>/dev/null; then
-    sudo cp "$REPO_DIR/extra/bin/gpu-toggle" /usr/local/bin/gpu-toggle 2>/dev/null || true
-    sudo cp "$REPO_DIR/extra/bin/gpu-wrapper" /usr/local/bin/gpu-wrapper 2>/dev/null || true
-    sudo chmod 755 /usr/local/bin/gpu-check /usr/local/bin/gpu-toggle /usr/local/bin/gpu-wrapper 2>/dev/null || true
-  else
-    warning_log "No se encontraron los scripts de GPU"
+  [[ -z "$gpu_type" ]] && detect_gpu
+
+  # Solo tiene sentido con iGPU + Nvidia
+  if [[ "$gpu_type" != *nvidia* || ("$gpu_type" != *amd* && "$gpu_type" != *intel*) ]]; then
+    warning_log "No hay combinación iGPU + Nvidia ($gpu_type). Se omite supergfxctl."
+    return 0
   fi
 
-  if [ -f "$REPO_DIR/extra/sudoers/gpu-rules" ]; then
-    if sudo visudo -cf "$REPO_DIR/extra/sudoers/gpu-rules" &>/dev/null; then
-      sudo cp "$REPO_DIR/extra/sudoers/gpu-rules" /etc/sudoers.d/gpu-rules
-      sudo chmod 440 /etc/sudoers.d/gpu-rules
-    else
-      error_log "Errores de sintaxis en gpu-rules"
-    fi
+  if ! command -v supergfxctl &>/dev/null; then
+    yay -S --needed --noconfirm supergfxctl || {
+      error_log "No se pudo instalar supergfxctl"
+      return 1
+    }
+  fi
+
+  # Limpieza del método antiguo (el que colgaba el sistema)
+  sudo rm -f /usr/local/bin/gpu-toggle /usr/local/bin/gpu-wrapper /etc/sudoers.d/gpu-rules
+
+  if [ -f "$REPO_DIR/extra/bin/gpu-check" ]; then
+    sudo cp "$REPO_DIR/extra/bin/gpu-check" /usr/local/bin/gpu-check
+    sudo chmod 755 /usr/local/bin/gpu-check
+  else
+    warning_log "No se encontró extra/bin/gpu-check"
+  fi
+
+  service_install supergfxd
+
+  # Si nvidia se carga en el initramfs, supergfxd no puede bloquearla al arrancar
+  if grep -Eqs '^[[:space:]]*MODULES=.*nvidia' /etc/mkinitcpio.conf /etc/mkinitcpio.conf.d/* 2>/dev/null; then
+    warning_log "Hay módulos nvidia en MODULES de mkinitcpio. Quítalos y ejecuta 'sudo mkinitcpio -P', o el modo Integrated no funcionará."
   fi
 }
 
@@ -1065,7 +1081,7 @@ setup_cool_greeter() {
     if (
       cd "$dir/fggreeter" &&
         sudo cp "$REPO_DIR/extra/bin/start-niri" /usr/local/bin/start-niri &&
-        ./install.sh --session /usr/local/bin/start-niri --user "$USER"
+        ./install.sh --command /usr/local/bin/start-niri --user "$USER"
     ); then
       rm -rf "$dir"
       return 0
@@ -1082,15 +1098,27 @@ setup_login_greeter() {
   local greetd_base="$REPO_DIR/extra/greetd"
   local greetd_config use_fggreeter=0
 
-  if [[ "$machine_type" == "laptop" ]]; then
+  case "$GREETER" in
+  noctalia)
+    greetd_config="$greetd_base/noctalia.toml"
+    ;;
+  fgreeter)
     use_fggreeter=1
     greetd_config="$greetd_base/noctalia.toml" # respaldo si fggreeter falla
-  else
-    greetd_config="$greetd_base/niri.toml" # escritorio: autologin
-  fi
+    ;;
+  *)
+    # Sin --greetd: portátil -> fggreeter, escritorio -> autologin
+    if [[ "$machine_type" == "laptop" ]]; then
+      use_fggreeter=1
+      greetd_config="$greetd_base/noctalia.toml" # respaldo si fggreeter falla
+    else
+      greetd_config="$greetd_base/niri.toml" # escritorio: autologin
+    fi
+    ;;
+  esac
 
   if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Configurando greetd (machine_type=$machine_type, fggreeter=$use_fggreeter)"
+    log "DRY RUN: Configurando greetd (greeter=${GREETER:-auto}, machine_type=$machine_type, fggreeter=$use_fggreeter)"
     return 0
   fi
 
@@ -1187,6 +1215,7 @@ Cada opción lleva su sección a su estado. Se ejecutan en el orden en que las e
 
   --full              Instalación completa (detecta portátil y GPU)
   --login             Configura el gestor de sesión (greetd)
+  --greetd <greeter>  Configura greetd con el greeter indicado: noctalia | fgreeter
   --dotfiles          Clona el repo de dotfiles y configura git
   --apply             Enlaza system con stow y aplica un tema
   --theme <nombre>    Tema para --apply (por defecto: vertbar-bordered)
@@ -1215,6 +1244,7 @@ Variables de entorno:
   PACKAGES_FILE=...   Lista de paquetes (por defecto: install/packages.txt)
   MACHINE_TYPE=...    laptop | desktop (por defecto: se detecta por la batería)
   GPU_TYPE=...        amd, intel, nvidia, amd+nvidia... (por defecto: se detecta con lspci)
+  GREETER=...         noctalia | fgreeter (equivale a --greetd; por defecto: según la máquina)
 
 Ejemplos:
   $0 --full
@@ -1222,6 +1252,8 @@ Ejemplos:
   DRY_RUN=y $0 --full
   $0 --dotfiles --apply --theme noctalia
   $0 --packages
+  $0 --greetd noctalia
+  $0 --greetd fgreeter
 EOF
 }
 
@@ -1300,6 +1332,19 @@ while [[ $# -gt 0 ]]; do
     shift 2
     continue
     ;;
+  --greetd)
+    case "${2:-}" in
+    noctalia) GREETER="noctalia" ;;
+    fgreeter | fggreeter) GREETER="fgreeter" ;;
+    *)
+      echo "Error: --greetd requiere 'noctalia' o 'fgreeter'" >&2
+      exit 1
+      ;;
+    esac
+    [[ " ${ACTIONS[*]} " == *" --login "* ]] || ACTIONS+=("--login")
+    shift 2
+    continue
+    ;;
   --update-tracking)
     case "${2:-}" in
     --track | --untrack) TRACKING_MODE="$2" ;;
@@ -1327,7 +1372,10 @@ while [[ $# -gt 0 ]]; do
     ACTIONS+=("--pkg-add")
     break # Consume el resto de argumentos como nombres de paquetes
     ;;
-  --login | --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --resources | \
+  --login)
+    [[ " ${ACTIONS[*]} " == *" --login "* ]] || ACTIONS+=("--login")
+    ;;
+  --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --resources | \
     --audio | --gpu | --sudoers | --bgselector | --hotspot | --printers | \
     --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd)
     ACTIONS+=("$1")
@@ -1351,7 +1399,7 @@ done
 for action in "${ACTIONS[@]}"; do
   case "$action" in
   --login)
-    ask_machine_type
+    [[ -z "$GREETER" ]] && ask_machine_type
     setup_login_greeter
     ;;
   --dotfiles)

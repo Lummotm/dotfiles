@@ -1,3 +1,0 @@
-davidn ALL=(ALL) NOPASSWD: /usr/local/bin/gpu-toggle
-davidn ALL=(ALL) NOPASSWD: /usr/bin/systemctl stop auto-cpufreq.service
-davidn ALL=(ALL) NOPASSWD: /usr/local/bin/gpu-wrapper

@@ -51,8 +51,7 @@ smart_auto_hide = true
 
 [hooks]
 battery_discharging = "/usr/local/bin/gpu-check"
-session_locked = "/usr/local/bin/gpu-check"
-session_unlocked = "/usr/local/bin/gpu-check"
+logging_out = "/usr/local/bin/gpu-check"
 shutting_down = "~/bin/sys/0-pre-shutdown.sh"
 
 [keybinds]
@@ -188,7 +187,15 @@ config_notify = false
 update_mode = "background"
 
 [plugins]
-enabled = [ "remo/noctes", "dotnetrob/cat", "yuuto/arch-updater", "Lummotm/keepass", "noctalia/timer", "snowballons/grabit" ]
+enabled = [
+    "remo/noctes",
+    "dotnetrob/cat",
+    "yuuto/arch-updater",
+    "Lummotm/keepass",
+    "noctalia/timer",
+    "snowballons/grabit",
+    "baizhu/asus-gpu-mode"
+]
 
 [shell]
 avatar_path = "/home/davidn/Pictures/Beibis/A kiot cat.jpg"

@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
+# Ajusta el modo de GPU según el cargador. El cambio se aplica al
+# volver a iniciar sesión (supergfxctl lo exige).
 
-AC_ADAPTER_STATE=$(cat /sys/class/power_supply/{AC*,ADP*}/online 2>/dev/null | head -n 1)
+command -v supergfxctl >/dev/null || exit 0
+CURRENT=$(supergfxctl -g 2>/dev/null) || exit 0
 
-if [ -z "$AC_ADAPTER_STATE" ]; then
-    AC_ADAPTER_STATE="0"
-fi
+AC=$(cat /sys/class/power_supply/{AC*,ADP*}/online 2>/dev/null | head -n 1)
+[ "${AC:-0}" = "1" ] && TARGET="Hybrid" || TARGET="Integrated"
 
-if [ "$AC_ADAPTER_STATE" = "0" ]; then
-    echo "AC adapter is unplugged. Turning off the NVIDIA GPU to save power."
-    sudo gpu-toggle off
-else
-    echo "AC adapter is plugged. Turning on the NVIDIA GPU."
-    sudo /usr/bin/systemctl stop auto-cpufreq.service || true
-    sudo gpu-toggle on
+if [ "$CURRENT" != "$TARGET" ]; then
+  echo "Cambiando modo GPU: $CURRENT -> $TARGET"
+  supergfxctl -m "$TARGET"
 fi
