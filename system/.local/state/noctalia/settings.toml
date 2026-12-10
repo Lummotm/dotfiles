@@ -263,16 +263,16 @@ wallpaper_scheme = "vibrant"
     community_ids = [ "zen-browser", "neovim" ]
 
 [wallpaper.default]
-path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-puente-sobre-un-estanque-de-nenufares.jpg"
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_135733.jpg"
 
 [wallpaper.last]
-path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-puente-sobre-un-estanque-de-nenufares.jpg"
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_135733.jpg"
 
 [wallpaper.monitors.HDMI-A-1]
 path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-puente-sobre-un-estanque-de-nenufares.jpg"
 
 [wallpaper.monitors.eDP-1]
-path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-puente-sobre-un-estanque-de-nenufares.jpg"
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_135733.jpg"
 
 [widget.bar]
 type = "noctalia/timer:bar"
