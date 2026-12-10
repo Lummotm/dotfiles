@@ -1,0 +1,11 @@
+#!/bin/sh
+# Tras despertar, si estamos en Integrated, quitar la dGPU que reaparece
+[ "$1" = "post" ] || exit 0
+[ "$(supergfxctl -g 2>/dev/null)" = "Integrated" ] || exit 0
+lsmod | grep -q '^nvidia' && exit 0   # nunca quitarla con el driver cargado
+
+sleep 1   # margen por si el dispositivo se enumera con retraso
+for d in /sys/bus/pci/devices/*; do
+  [ "$(cat "$d/vendor" 2>/dev/null)" = "0x10de" ] || continue
+  case "$(cat "$d/class")" in 0x03*|0x0403*) echo 1 > "$d/remove" ;; esac
+done

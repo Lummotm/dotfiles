@@ -168,6 +168,12 @@ detect_gpu() {
   grep -qi 'intel' <<<"$gpus" && found+=(intel)
   grep -qi 'nvidia' <<<"$gpus" && found+=(nvidia)
 
+  # En modo Integrated (supergfxctl) la dGPU no aparece en lspci:
+  # el driver instalado sirve como pista de que la máquina tiene Nvidia.
+  if [[ " ${found[*]} " != *" nvidia "* ]] && pacman -Qq nvidia-utils &>/dev/null; then
+    found+=(nvidia)
+  fi
+
   if [[ ${#found[@]} -eq 0 ]]; then
     warning_log "No se detectó ninguna GPU conocida."
     if is_autoyes; then
@@ -303,6 +309,11 @@ load_packages() {
   [[ "$gpu_type" == *intel* ]] && sections+=(intel)
   [[ "$gpu_type" == *nvidia* ]] && sections+=(nvidia)
   [[ "$machine_type" == "laptop" ]] && sections+=(laptop)
+  # supergfxctl: solo portátiles con iGPU + Nvidia (sección [hybrid] en packages.txt)
+  if [[ "$machine_type" == "laptop" && "$gpu_type" == *nvidia* &&
+    ("$gpu_type" == *amd* || "$gpu_type" == *intel*) ]]; then
+    sections+=(hybrid)
+  fi
 
   mapfile -t packages < <(for s in "${sections[@]}"; do read_pkg_section "$s"; done | sort -u)
 }
@@ -440,7 +451,8 @@ PROTECTED_RE="^($(
 # (en ninguna sección) ni son protegidos
 packages_extras() {
   [[ -f "$PACKAGES_FILE" ]] || {
-    error_log "No existe $PACKAGES_FILE"; return 1
+    error_log "No existe $PACKAGES_FILE"
+    return 1
   }
   comm -13 <(read_pkg_all | sort -u) <(pacman -Qqet | sort -u) | grep -Ev "$PROTECTED_RE" || true
 }
@@ -981,12 +993,30 @@ setup_autocpufreq() {
   sudo systemctl enable --now auto-cpufreq
 }
 
+# Hook de suspensión: tras despertar, el firmware vuelve a exponer la dGPU en
+# el bus PCI y supergfxd no la quita de nuevo. Este hook lo hace en modo Integrated.
+# El script vive en el repo: extra/bin/gpu-integrated-sleep
+write_gpu_sleep_hook() {
+  local src="$REPO_DIR/extra/bin/gpu-integrated-sleep"
+  local dest="/usr/lib/systemd/system-sleep/gpu-integrated"
+
+  if [ ! -f "$src" ]; then
+    warning_log "No se encontró $src. Sin él, la dGPU reaparecerá al despertar de suspensión."
+    return 0
+  fi
+
+  sudo install -Dm755 "$src" "$dest"
+}
+
+# GPU híbrida con supergfxctl (iGPU AMD/Intel + Nvidia).
+# Sustituye al método antiguo (gpu-toggle / gpu-wrapper), que descargaba módulos
+# en caliente y podía colgar el sistema.
 setup_toggle_gpu() {
   log "Configurando supergfxctl (GPU híbrida, portátil)..."
 
   if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Instalando supergfxctl, copiando gpu-check y habilitando supergfxd"
-    log "DRY RUN: Eliminando gpu-toggle, gpu-wrapper y gpu-rules antiguos"
+    log "DRY RUN: Instalando supergfxctl, copiando gpu-check y el hook de suspensión"
+    log "DRY RUN: Habilitando supergfxd y eliminando gpu-toggle, gpu-wrapper y gpu-rules antiguos"
     return 0
   fi
 
@@ -1005,7 +1035,7 @@ setup_toggle_gpu() {
     }
   fi
 
-  # Limpieza del método antiguo (el que colgaba el sistema)
+  # Limpieza del método antiguo
   sudo rm -f /usr/local/bin/gpu-toggle /usr/local/bin/gpu-wrapper /etc/sudoers.d/gpu-rules
 
   if [ -f "$REPO_DIR/extra/bin/gpu-check" ]; then
@@ -1014,6 +1044,8 @@ setup_toggle_gpu() {
   else
     warning_log "No se encontró extra/bin/gpu-check"
   fi
+
+  write_gpu_sleep_hook
 
   service_install supergfxd
 
@@ -1211,30 +1243,43 @@ show_help() {
   cat <<EOF
 Uso: $0 [opciones]
 
-Cada opción lleva su sección a su estado. Se ejecutan en el orden en que las escribes.
+Sin opciones equivale a --full. Las opciones se ejecutan en el orden en que las escribes.
 
-  --full              Instalación completa (detecta portátil y GPU)
-  --login             Configura el gestor de sesión (greetd)
-  --greetd <greeter>  Configura greetd con el greeter indicado: noctalia | fgreeter
-  --dotfiles          Clona el repo de dotfiles y configura git
-  --apply             Enlaza system con stow y aplica un tema
-  --theme <nombre>    Tema para --apply (por defecto: vertbar-bordered)
-  --packages          Instala/actualiza los paquetes de install/packages.txt
-  --packages-diff     Muestra paquetes instalados que no están en packages.txt
-  --packages-sync     Instala lo que falta y elimina lo que no está en packages.txt (pide confirmación)
-  --resources         Extrae fuentes, iconos y temas desde resources.7z
-  --audio             Exclusión de Discord en PipeWire
-  --gpu               Scripts de GPU (solo portátil)
-  --sudoers           Reglas personalizadas de sudoers
-  --bgselector        Instala bgselector
-  --hotspot           Configura el hotspot (solo portátil)
-  --printers          Habilita CUPS
-  --grub              Instala el tema de GRUB
-  --dns               Reglas de DNS personalizadas
-  --services-desktop  Servicios de escritorio (sin instalación completa)
-  --services-laptop   Servicios de portátil (sin instalación completa)
-  --update-tracking   --track | --untrack: marca o desmarca los temas de git
-  --help              Muestra este menú
+Instalación
+  --full                     Instalación completa (detecta portátil y GPU)
+  --dotfiles                 Clona el repo de dotfiles y configura git
+  --apply                    Enlaza system con stow y aplica un tema
+  --theme <nombre>           Tema para --apply (por defecto: vertbar-bordered)
+  --resources                Extrae fuentes, iconos y temas desde resources.7z
+  --update-tracking <modo>   --track | --untrack: marca o desmarca los archivos de tema en git
+
+Paquetes
+  --packages                 Instala/actualiza los paquetes de install/packages.txt
+  --packages-diff            Muestra paquetes instalados que no están en packages.txt
+  --packages-sync            Instala lo que falta y elimina lo que no está (pide confirmación)
+  --pkg-add [--section=X] <paquetes...>   Instala y los añade a packages.txt (sección por defecto: misc)
+  --pkg-del <paquetes...>    Desinstala y los quita de packages.txt
+                             (--pkg-add y --pkg-del consumen el resto de argumentos)
+
+Sesión y sistema
+  --login                    Configura el gestor de sesión (greetd)
+  --greetd <greeter>         Igual que --login con greeter: noctalia | fgreeter
+  --greeter                  Instala solo fggreeter
+  --audio                    Exclusión de Discord en PipeWire
+  --keyd                     Configura keyd
+  --sudoers                  Reglas personalizadas de sudoers
+  --dns                      Reglas de DNS personalizadas
+  --printers                 Habilita CUPS
+  --bgselector               Instala bgselector
+  --grub                     Instala el tema de GRUB
+
+Portátil
+  --gpu                      supergfxctl, gpu-check y hook de suspensión (iGPU + Nvidia)
+  --hotspot                  Configura el hotspot
+  --services-desktop         Servicios de escritorio (sin instalación completa)
+  --services-laptop          Servicios de portátil (sin instalación completa)
+
+  --help                     Muestra este menú
 
 Variables de entorno:
   AUTOYES=y           No pregunta nada y reinicia al terminar
@@ -1251,9 +1296,10 @@ Ejemplos:
   AUTOYES=y $0 --full
   DRY_RUN=y $0 --full
   $0 --dotfiles --apply --theme noctalia
-  $0 --packages
-  $0 --greetd noctalia
+  $0 --update-tracking --untrack
+  $0 --pkg-add --section=apps firefox
   $0 --greetd fgreeter
+  GPU_TYPE=amd+nvidia $0 --gpu
 EOF
 }
 
@@ -1348,8 +1394,13 @@ while [[ $# -gt 0 ]]; do
   --update-tracking)
     case "${2:-}" in
     --track | --untrack) TRACKING_MODE="$2" ;;
+    "")
+      echo "Error: a --update-tracking le falta el argumento (--track o --untrack)" >&2
+      echo "Ejemplo: $0 --update-tracking --untrack" >&2
+      exit 1
+      ;;
     *)
-      echo "Error: --update-tracking requiere --track o --untrack" >&2
+      echo "Error: argumento inválido para --update-tracking: '$2' (usa --track o --untrack)" >&2
       exit 1
       ;;
     esac
@@ -1433,6 +1484,8 @@ for action in "${ACTIONS[@]}"; do
     setup_audio
     ;;
   --gpu)
+    start_sudo_keepalive
+    detect_gpu
     setup_toggle_gpu
     ;;
   --sudoers)
@@ -1469,6 +1522,7 @@ for action in "${ACTIONS[@]}"; do
     ;;
   --services-laptop)
     machine_type="laptop"
+    detect_gpu
     setup_audio
     setup_mpd_service
     setup_keyd_service
