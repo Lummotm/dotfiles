@@ -1,0 +1,294 @@
+config_version = 20
+
+[bar.default]
+background_opacity = 0.4499999899417162
+center = [ "cat", "clock" ]
+end = [ "bar", "media", "network", "bluetooth", "volume", "brightness", "battery", "session" ]
+font_weight = 700
+reserve_space = false
+smart_auto_hide = true
+start = [ "launcher", "notifications", "workspaces", "tray", "widget" ]
+widget_spacing = 10
+
+[calendar]
+enabled = true
+
+    [calendar.account.personal_google]
+    type = "google"
+
+[[control_center.shortcuts]]
+type = "wifi"
+
+[[control_center.shortcuts]]
+type = "bluetooth"
+
+[[control_center.shortcuts]]
+type = "dark_mode"
+
+[[control_center.shortcuts]]
+type = "nightlight"
+
+[[control_center.shortcuts]]
+type = "notification"
+
+[[control_center.shortcuts]]
+type = "session"
+
+[desktop_widgets]
+schema_version = 2
+widget_order = []
+
+    [desktop_widgets.grid]
+    cell_size = 16
+    major_interval = 4
+    visible = true
+
+[dock]
+background_opacity = 0.4499999899417162
+icon_size = 30
+reserve_space = false
+smart_auto_hide = true
+
+[hooks]
+battery_discharging = "/usr/local/bin/gpu-check"
+logging_out = "/usr/local/bin/gpu-check"
+shutting_down = "~/bin/sys/0-pre-shutdown.sh"
+
+[keybinds]
+down = [ "Down", "Ctrl+n", "Ctrl+j" ]
+left = [ "Left", "Ctrl+h" ]
+right = [ "Right", "Ctrl+l" ]
+up = [ "Up", "Ctrl+p", "Ctrl+k" ]
+
+[lockscreen]
+allow_empty_password = true
+transition = [ "honeycomb", "stripes", "wipe", "zoom" ]
+
+[lockscreen_widgets]
+enabled = true
+schema_version = 2
+widget_order = [
+    "lockscreen-login-box@eDP-1",
+    "lockscreen-login-box@HDMI-A-1",
+    "lockscreen-widget-0000000000000001",
+    "lockscreen-widget-0000000000000002"
+]
+
+    [lockscreen_widgets.grid]
+    cell_size = 16
+    major_interval = 4
+    visible = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@HDMI-A-1"]
+    box_height = 70.0
+    box_width = 368.0
+    cx = 960.0
+    cy = 697.0
+    output = "HDMI-A-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@HDMI-A-1".settings]
+        background_color = "on_surface"
+        background_opacity = 0.0
+        background_radius = 12.0
+        center_password_text = true
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "compact"
+        show_caps_lock = false
+        show_keyboard_layout = false
+        show_login_button = false
+        show_media = true
+        show_session_buttons = true
+        show_unlock_hint = false
+        show_weather = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@eDP-1"]
+    box_height = 70.0
+    box_width = 368.0
+    cx = 960.0
+    cy = 697.0
+    output = "eDP-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@eDP-1".settings]
+        background_color = "on_surface"
+        background_opacity = 0.0
+        background_radius = 12.0
+        center_password_text = true
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "compact"
+        show_caps_lock = false
+        show_keyboard_layout = false
+        show_login_button = false
+        show_media = true
+        show_session_buttons = true
+        show_unlock_hint = false
+        show_weather = true
+
+    [lockscreen_widgets.widget.lockscreen-widget-0000000000000001]
+    box_height = 448.0
+    box_width = 1248.0
+    cx = 960.0
+    cy = 473.0
+    output = "eDP-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget.lockscreen-widget-0000000000000001.settings]
+        background = false
+        color = "surface"
+        font_family = "undefined medium"
+
+    [lockscreen_widgets.widget.lockscreen-widget-0000000000000002]
+    box_height = 448.0
+    box_width = 1248.0
+    cx = 960.0
+    cy = 473.0
+    output = "HDMI-A-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget.lockscreen-widget-0000000000000002.settings]
+        background = false
+        color = "surface"
+        font_family = "undefined medium"
+
+[nightlight]
+enabled = true
+
+[notification]
+background_opacity = 0.4499999899417162
+position = "top_center"
+width = 500
+
+[osd]
+background_opacity = 0.4499999899417162
+
+[plugin_settings."remo/noctes"]
+paper_opacity = 0.7000000000000001
+save_path = "/home/davidn/Documents/Noctes-notes"
+tilt = false
+
+[plugin_settings."yuuto/arch-updater"]
+auto_check_hours = 168
+config_notify = false
+update_mode = "background"
+
+[plugins]
+enabled = [
+    "remo/noctes",
+    "dotnetrob/cat",
+    "yuuto/arch-updater",
+    "Lummotm/keepass",
+    "noctalia/timer",
+    "snowballons/grabit",
+    "baizhu/asus-gpu-mode"
+]
+
+[shell]
+avatar_path = "/home/davidn/Pictures/Beibis/A kiot cat.jpg"
+font_family = "JetBrainsMono Nerd Font Propo"
+niri_overview_type_to_launch_enabled = true
+screen_time_enabled = true
+settings_window_translucent = true
+
+    [shell.greeter_sync]
+    auto_sync = false
+
+    [shell.launcher]
+    categories = false
+    layout = "simple"
+
+    [shell.mpris]
+    blacklist = [ "firefox" ]
+
+    [shell.panel]
+    clipboard_placement = "attached"
+
+    [[shell.session.actions]]
+    action = "shutdown"
+    countdown_seconds = 0.0
+    enabled = true
+    shortcut = "1"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "reboot"
+    countdown_seconds = 0.0
+    enabled = true
+    shortcut = "2"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "logout"
+    countdown_seconds = 0.0
+    enabled = true
+    shortcut = "3"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "lock"
+    countdown_seconds = 0.0
+    enabled = true
+    shortcut = "4"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "lock_and_suspend"
+    countdown_seconds = 0.0
+    enabled = true
+    shortcut = "5"
+    variant = "default"
+
+[theme]
+builtin = "Rosé Pine"
+community_palette = "Creamy Forest"
+mode = "dark"
+source = "wallpaper"
+wallpaper_scheme = "vibrant"
+
+    [theme.templates]
+    community_ids = [ "zen-browser", "neovim" ]
+
+[wallpaper.default]
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0369.JPG"
+
+[wallpaper.last]
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0369.JPG"
+
+[wallpaper.monitors.HDMI-A-1]
+path = "/home/davidn/Pictures/Wallpapers/Monet/Claude-Monet-impresion-sol-naciente.jpg"
+
+[wallpaper.monitors.eDP-1]
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0369.JPG"
+
+[widget.bar]
+type = "noctalia/timer:bar"
+
+[widget.cat]
+type = "dotnetrob/cat:cat"
+
+[widget.media]
+hide_artist = true
+show_progress = true
+title_scroll = "always"
+
+[widget.widget]
+config_badge = false
+hide_on_empty = true
+type = "yuuto/arch-updater:widget"
+
+[widget.workspaces]
+style = "focus_hint"

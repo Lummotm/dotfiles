@@ -1,0 +1,26 @@
+#!/bin/sh
+# Tras despertar, si estamos en Integrated, quitar la dGPU que reaparece
+[ "$1" = "post" ] || exit 0
+
+# supergfxd puede tardar en responder justo tras resumir
+mode=""
+for _ in 1 2 3 4 5; do
+  mode=$(supergfxctl -g 2>/dev/null)
+  [ -n "$mode" ] && break
+  sleep 1
+done
+[ "$mode" = "Integrated" ] || exit 0
+
+# nunca quitarla con un driver cargado
+grep -Eq '^(nvidia|nouveau) ' /proc/modules && exit 0
+
+sleep 1 # margen por si el dispositivo se enumera con retraso
+for d in /sys/bus/pci/devices/*; do
+  [ "$(cat "$d/vendor" 2>/dev/null)" = "0x10de" ] || continue
+  case "$(cat "$d/class" 2>/dev/null)" in
+  0x03* | 0x0403* | 0x0c03* | 0x0c80*)
+    echo 1 >"$d/remove" 2>/dev/null &&
+      logger -t gpu-integrated "dGPU eliminada: ${d##*/}"
+    ;;
+  esac
+done

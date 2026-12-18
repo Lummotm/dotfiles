@@ -1,0 +1,46 @@
+map gg goto top
+map <C-Home> goto top
+map G goto bottom
+map <End> goto bottom
+
+map <C-PageDown> navigate next
+map <C-PageUp> navigate previous
+
+map <Space> scroll full-down
+map <S-Space> scroll full-up
+map <PageDown> scroll full-down
+map <PageUp> scroll full-up
+
+map <C-d> scroll full-down
+map <C-u> scroll full-up
+
+
+ap <C-Right> jumplist forward
+
+map <C-w> quit
+
+map + zoom in
+map - zoom out
+map = adjust_window width
+map w adjust_window width
+map <F9> adjust_window width
+map <F10> adjust_window width
+
+map r rotate rotate-cw
+map R rotate rotate-ccw
+
+map <C-r> recolor
+map <F8> recolor
+
+map t toggle_index
+map o file_chooser
+map <C-o> file_chooser
+
+map <C-f> focus_inputbar "/"
+
+map <C-b> toggle_statusbar
+map <F11> toggle_fullscreen
+
+map f follow
+unmap q 
+

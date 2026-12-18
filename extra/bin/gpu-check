@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Ajusta el modo de GPU según el cargador. El cambio se aplica al
+# volver a iniciar sesión (supergfxctl lo exige).
+
+command -v supergfxctl >/dev/null || exit 0
+CURRENT=$(supergfxctl -g 2>/dev/null) || exit 0
+
+AC=$(cat /sys/class/power_supply/{AC*,ADP*}/online 2>/dev/null | head -n 1)
+[ "${AC:-0}" = "1" ] && TARGET="Hybrid" || TARGET="Integrated"
+
+if [ "$CURRENT" != "$TARGET" ]; then
+  echo "Cambiando modo GPU: $CURRENT -> $TARGET"
+  supergfxctl -m "$TARGET"
+fi
