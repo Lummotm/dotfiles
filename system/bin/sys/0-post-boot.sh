@@ -22,7 +22,7 @@ done
 mpd-mpris &
 # bluetoothctl power off &
 
-"$HOME"/bin/sys/mute-sound.sh
+"$HOME/bin/sys/mute-sound.sh"
 "$HOME"/bin/sys/monitor-toggle.sh startup
 mpc stop
 
@@ -65,7 +65,3 @@ fi
   "$HOME/bin/utils/create-desktops"
 } &
 
-# Clipboard
-cliphist wipe
-wl-paste --type text --watch cliphist store &
-wl-paste --type image --watch cliphist store &
