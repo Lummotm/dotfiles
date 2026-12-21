@@ -662,6 +662,39 @@ install_compositor_packages() {
   cleanup_wayland_session_files
   log "Instalando paquetes del compositor [$compositor]..."
   sudo pacman -S --needed --noconfirm "${compositor_packages[@]}"
+
+  if [[ "$compositor" == "niri" ]]; then
+    setup_noctalia_systemd_service
+  fi
+}
+
+setup_noctalia_systemd_service() {
+  local service_source=""
+  local service_target="$HOME/.config/systemd/user/noctalia.service"
+
+  for candidate in \
+    /usr/share/noctalia/assets/noctalia.service \
+    /usr/local/share/noctalia/assets/noctalia.service \
+    "$HOME/.local/share/noctalia/assets/noctalia.service"; do
+    if [[ -f "$candidate" ]]; then
+      service_source="$candidate"
+      break
+    fi
+  done
+
+  if [[ -z "$service_source" ]]; then
+    warning_log "No se encontró el servicio systemd de Noctalia; se omite su configuración."
+    return 0
+  fi
+
+  log "Configurando Noctalia como servicio systemd de usuario para Niri..."
+  mkdir -p "$(dirname "$service_target")"
+  sed '/^[[:space:]]*# WantedBy=niri\.service[[:space:]]*$/s/^[[:space:]]*# //' \
+    "$service_source" >"$service_target"
+
+  systemctl --user daemon-reload
+  systemctl --user enable noctalia.service ||
+    warning_log "No se pudo habilitar noctalia.service en el gestor systemd de usuario."
 }
 
 # ---------------------------------------------------------------------------
