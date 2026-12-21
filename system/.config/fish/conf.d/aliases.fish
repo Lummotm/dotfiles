@@ -6,4 +6,4 @@ end
 
 
 abbr yayi "~/dotfiles/install/install.sh --pkg-add --section=misc"
-abbr yayr "~/dotfiles/install/install.sh --pkg-remove"
+abbr yayr "~/dotfiles/install/install.sh --pkg-del"
