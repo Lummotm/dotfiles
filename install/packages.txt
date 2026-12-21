@@ -108,7 +108,6 @@ keyd
 pywal
 nwg-look
 aurutils
-polkit-gnome
 tumbler
 gvfs-mtp
 qview

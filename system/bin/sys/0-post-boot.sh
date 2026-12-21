@@ -14,7 +14,8 @@ for s in "${SCRIPTS[@]}"; do
   pkill -f "$s"
 done
 
-/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
+# No arrancar polkit-gnome: Noctalia registra su propio agente Polkit.
+# Lanzar ambos provoca "An authentication agent already exists".
 # awww-daemon &
 # dunst &
 # sunsetr &
@@ -64,4 +65,3 @@ fi
   "$HOME"/bin/utils/parse-books-from-library.py
   "$HOME/bin/utils/create-desktops"
 } &
-
