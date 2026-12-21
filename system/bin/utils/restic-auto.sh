@@ -93,13 +93,14 @@ open_terminal() {
 }
 
 log "=== Inicio de backup restic ==="
+notify-send "Backup restic: iniciando..." -t 1000
 
 # 1. Disco: esperar un poco a que monte; si no, avisar y salir
 waited=0
 while ! mountpoint -q "$MOUNT_POINT"; do
   if ((waited >= MOUNT_WAIT)); then
     log "Disco no montado en $MOUNT_POINT tras ${MOUNT_WAIT}s, backup omitido"
-    # notify-send "Backup restic: disco no montado, omitido" -t 1000
+    notify-send "Backup restic: disco no montado, omitido" -t 2000
     exit 0
   fi
   sleep 5
@@ -132,12 +133,23 @@ if [[ ! -f "$REPO/config" ]]; then
   fi
 fi
 
-# Backup: un único snapshot con todas las carpetas
+# Backup: un único snapshot con todas las carpetas.
+# Las rutas dentro de $HOME se pasan de forma relativa para que la vista
+# montada muestre, por ejemplo, "Pictures" en vez de "home/davidn/Pictures".
 cd "$HOME" || exit 1
 errors=0
 existing=()
+backup_paths=()
 for d in "${DIRS[@]}"; do
-  if [[ -d "$d" ]]; then existing+=("$d"); else log "Saltando: $d (no existe)"; fi
+  if [[ -d "$d" ]]; then
+    existing+=("$d")
+    case "$d" in
+    "$HOME"/*) backup_paths+=("${d#"$HOME"/}") ;;
+    *) backup_paths+=("$d") ;;
+    esac
+  else
+    log "Saltando: $d (no existe)"
+  fi
 done
 
 if ((${#existing[@]} == 0)); then
@@ -145,8 +157,8 @@ if ((${#existing[@]} == 0)); then
   exit 1
 fi
 
-log "Respaldando ${#existing[@]} carpetas en un solo snapshot (etiqueta: $TAG)"
-nice -n 19 restic -r "$REPO" backup "${existing[@]}" --tag "$TAG" "${EXCLUDES[@]}" 2>&1 | tee -a "$LOG"
+log "Respaldando ${#backup_paths[@]} carpetas en un solo snapshot (etiqueta: $TAG)"
+nice -n 19 restic -r "$REPO" backup "${backup_paths[@]}" --tag "$TAG" "${EXCLUDES[@]}" 2>&1 | tee -a "$LOG"
 rc=${PIPESTATUS[0]}
 # 0 = OK, 3 = snapshot creado pero algún archivo no se pudo leer
 if [[ $rc -eq 0 || $rc -eq 3 ]]; then
