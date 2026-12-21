@@ -1,0 +1,13 @@
+[Unit]
+Description=Reset Bluetooth controller after boot
+Requires=bluetooth.service
+After=bluetooth.service
+Before=graphical.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/bluetooth-recover
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

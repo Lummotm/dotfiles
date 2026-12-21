@@ -228,6 +228,29 @@ service_install() {
   $cmd enable --now "$service" 2>/dev/null || warning_log "No se pudo habilitar $service"
 }
 
+# Reinicia una vez el controlador Bluetooth después de arrancar. Algunos
+# adaptadores MediaTek combo conservan un estado BR/EDR inválido al cambiar
+# desde Windows a Linux aunque Windows se haya apagado completamente.
+setup_bluetooth_recover() {
+  local script="$REPO_DIR/extra/bin/bluetooth-recover"
+  local unit="$REPO_DIR/extra/systemd/bluetooth-recover.service"
+
+  if [[ ! -f "$script" || ! -f "$unit" ]]; then
+    warning_log "No se encuentran los archivos de recuperación Bluetooth"
+    return 0
+  fi
+
+  sudo install -Dm755 "$script" /usr/local/bin/bluetooth-recover
+  sudo install -Dm644 "$unit" /etc/systemd/system/bluetooth-recover.service
+  sudo systemctl daemon-reload
+  service_install bluetooth-recover.service
+}
+
+setup_bluetooth() {
+  service_install bluetooth
+  setup_bluetooth_recover
+}
+
 # Pide sudo una vez y mantiene el ticket vivo durante la instalación
 start_sudo_keepalive() {
   [[ "$DRY_RUN" == "y" ]] && return 0
@@ -1437,6 +1460,7 @@ Sesión y sistema
   --greeter                  Instala solo fggreeter
   --audio                    Exclusión de Discord en PipeWire
   --keyd                     Configura keyd
+  --bluetooth                Habilita Bluetooth y el reset del controlador tras arrancar
   --sudoers                  Reglas personalizadas de sudoers
   --dns                      Reglas de DNS personalizadas
   --printers                 Habilita CUPS
@@ -1512,6 +1536,7 @@ full_install() {
   setup_printers
   setup_fish_shell
   service_install bluetooth
+  setup_bluetooth_recover
   setup_crucial_disk_fstab
   setup_grub
 
@@ -1610,7 +1635,7 @@ while [[ $# -gt 0 ]]; do
     [[ " ${ACTIONS[*]} " == *" --login "* ]] || ACTIONS+=("--login")
     ;;
   --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --resources | \
-    --audio | --gpu | --sudoers | --bgselector | --hotspot | --printers | \
+    --audio | --gpu | --bluetooth | --sudoers | --bgselector | --hotspot | --printers | \
     --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd)
     ACTIONS+=("$1")
     ;;
@@ -1666,6 +1691,10 @@ for action in "${ACTIONS[@]}"; do
   --audio)
     setup_audio
     ;;
+  --bluetooth)
+    start_sudo_keepalive
+    setup_bluetooth
+    ;;
   --gpu)
     start_sudo_keepalive
     detect_gpu
@@ -1712,6 +1741,7 @@ for action in "${ACTIONS[@]}"; do
     setup_sysctl_gaming
     setup_fish_shell
     service_install bluetooth
+    setup_bluetooth_recover
     setup_time_sync
     setup_autocpufreq
     setup_crucial_disk_fstab
