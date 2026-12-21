@@ -13,6 +13,39 @@ git clone https://github.com/Lummotm/dotfiles.git ~/dotfiles && cd ~/dotfiles/in
 
 El script te guiará preguntando qué módulos y configuraciones específicas quieres aplicar en tu máquina actual.
 
+### Módulos habituales
+
+El instalador permite aplicar módulos individuales sin repetir toda la instalación:
+
+```bash
+~/dotfiles/install/install.sh --apply
+~/dotfiles/install/install.sh --audio
+~/dotfiles/install/install.sh --bluetooth
+~/dotfiles/install/install.sh --services-desktop
+~/dotfiles/install/install.sh --services-laptop
+~/dotfiles/install/install.sh --gpu
+```
+
+`--bluetooth` habilita el servicio y configura la recuperación del controlador
+Bluetooth tras cada arranque. El adaptador se reinicia una vez (`off → on →
+off`) para limpiar estados defectuosos al cambiar de Windows a Linux, y queda
+apagado al terminar el arranque para que los cascos no se conecten
+automáticamente. Se puede encender manualmente con:
+
+```bash
+bluetoothctl power on
+```
+
+La sesión usa el agente Polkit integrado de Noctalia; no se instala ni se
+arranca `polkit-gnome`.
+
+Para gestionar paquetes desde el mismo instalador:
+
+```bash
+~/dotfiles/install/install.sh --pkg-add --section=misc <paquete>
+~/dotfiles/install/install.sh --pkg-del <paquete>
+```
+
 ## Estructura del Repositorio
 La filosofía del repositorio, se basa en ser estrictamente modular, para poder trabajar con GNU stow de manera cómoda.
 La estructura es la siguiente:
