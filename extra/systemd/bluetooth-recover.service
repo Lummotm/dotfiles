@@ -1,5 +1,5 @@
 [Unit]
-Description=Reset Bluetooth controller after boot
+Description=Reset and disable Bluetooth controller after boot
 Requires=bluetooth.service
 After=bluetooth.service
 Before=graphical.target

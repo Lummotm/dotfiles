@@ -1,5 +1,5 @@
 #!/bin/sh
-# Reset the Bluetooth controller once after boot.
+# Reset the Bluetooth controller once after boot and leave it powered off.
 # Some MT7921/MT7961 combo adapters keep a stale BR/EDR state after reboot.
 
 set -u
@@ -26,4 +26,10 @@ bluetoothctl power on >/dev/null 2>&1 || {
   exit 1
 }
 
-logger -t bluetooth-recover "Controlador Bluetooth reiniciado tras el arranque"
+sleep 1
+bluetoothctl power off >/dev/null 2>&1 || {
+  logger -t bluetooth-recover "Controlador reiniciado, pero no se pudo dejar apagado"
+  exit 1
+}
+
+logger -t bluetooth-recover "Controlador Bluetooth reiniciado y apagado tras el arranque"

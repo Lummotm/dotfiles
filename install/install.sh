@@ -228,9 +228,10 @@ service_install() {
   $cmd enable --now "$service" 2>/dev/null || warning_log "No se pudo habilitar $service"
 }
 
-# Reinicia una vez el controlador Bluetooth después de arrancar. Algunos
-# adaptadores MediaTek combo conservan un estado BR/EDR inválido al cambiar
-# desde Windows a Linux aunque Windows se haya apagado completamente.
+# Reinicia una vez el controlador Bluetooth después de arrancar y lo deja
+# apagado. Algunos adaptadores MediaTek combo conservan un estado BR/EDR
+# inválido al cambiar desde Windows a Linux aunque Windows se haya apagado
+# completamente.
 setup_bluetooth_recover() {
   local script="$REPO_DIR/extra/bin/bluetooth-recover"
   local unit="$REPO_DIR/extra/systemd/bluetooth-recover.service"
