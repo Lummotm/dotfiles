@@ -1,14 +1,45 @@
 config_version = 20
 
-[bar.default]
-background_opacity = 0.4499999899417162
-center = [ "wallpaper", "cat", "clock" ]
-end = [ "bar", "media", "network", "bluetooth", "volume", "brightness", "battery", "session" ]
-font_weight = 700
-reserve_space = false
-smart_auto_hide = true
-start = [ "launcher", "notifications", "workspaces", "tray", "widget" ]
-widget_spacing = 10
+[audio]
+enable_notification_sounds = false
+
+[bar]
+order = [ "default", "Vertical" ]
+
+    [bar.Vertical]
+    background_opacity = 0.4499999899417162
+    center = [ "workspaces" ]
+    enabled = true
+    end = [ "group:g1", "notifications", "network", "bluetooth", "volume", "brightness", "battery", "session" ]
+    font_weight = 700
+    layer = "overlay"
+    position = "left"
+    reserve_space = false
+    smart_auto_hide = true
+    start = [ "launcher", "clock", "wallpaper", "media" ]
+    widget_spacing = 10
+
+        [[bar.Vertical.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g1"
+        members = [ "tray" ]
+        opacity = 1.0
+        padding = 6.0
+
+    [bar.default]
+    background_opacity = 0.4499999899417162
+    center = [ "wallpaper", "cat", "clock" ]
+    enabled = false
+    end = [ "bar", "media", "network", "bluetooth", "volume", "brightness", "battery", "session" ]
+    font_weight = 700
+    reserve_space = false
+    smart_auto_hide = true
+    start = [ "launcher", "notifications", "workspaces", "tray", "widget" ]
+    widget_spacing = 10
 
 [calendar]
 enabled = true
@@ -170,11 +201,13 @@ enabled = true
 
 [notification]
 background_opacity = 0.4499999899417162
-position = "top_center"
 width = 500
 
 [osd]
 background_opacity = 0.4499999899417162
+
+[plugin_settings."noctalia/wallhaven"]
+api_key = "fYkaFvIFMfjgj97LuBGauUSFTT3DzEnJ"
 
 [plugin_settings."remo/noctes"]
 paper_opacity = 0.7000000000000001
@@ -194,7 +227,8 @@ enabled = [
     "Lummotm/keepass",
     "noctalia/timer",
     "snowballons/grabit",
-    "baizhu/asus-gpu-mode"
+    "baizhu/asus-gpu-mode",
+    "noctalia/wallhaven"
 ]
 
 [shell]
@@ -265,13 +299,13 @@ wallpaper_scheme = "m3-tonal-spot"
     community_ids = [ "zen-browser", "neovim" ]
 
 [wallpaper.default]
-path = "/home/davidn/Pictures/Wallpapers/Temp/lucy.png"
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_sunset_elisa.jpg"
 
 [wallpaper.last]
-path = "/home/davidn/Pictures/Wallpapers/Temp/lucy.png"
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_sunset_elisa.jpg"
 
 [wallpaper.monitors.HDMI-A-1]
-path = "/home/davidn/Pictures/Wallpapers/Temp/lucy.png"
+path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_sunset_elisa.jpg"
 
 [wallpaper.monitors.eDP-1]
 path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0369.JPG"
@@ -296,4 +330,6 @@ hide_on_empty = true
 type = "yuuto/arch-updater:widget"
 
 [widget.workspaces]
+show_icons = false
+show_labels = false
 style = "focus_hint"
