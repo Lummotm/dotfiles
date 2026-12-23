@@ -235,3 +235,4 @@ supergfxctl
 
 [misc]
 opencode
+picard
