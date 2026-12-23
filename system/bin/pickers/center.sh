@@ -6,8 +6,9 @@ LINES=5
 CHARS="35ch"
 BG_SELECTOR_DIR="$HOME/Pictures/Wallpapers/Mios/"
 
-# 1. Exportar PICKER_ENGINE para que todos los scripts hijos lo hereden por defecto
-export PICKER_ENGINE="${PICKER_ENGINE:-rofi}"
+# 1. Exportar el engine elegido por core.sh para que todos los scripts hijos
+# lo hereden (core.sh selecciona automáticamente el disponible).
+export PICKER_ENGINE
 
 # 2. rofi_cmd unificado que usa rofi_core (compatible tanto con rofi como con tofi)
 rofi_cmd() {

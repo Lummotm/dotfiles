@@ -6,7 +6,18 @@ TOFI_CONFIG_DEFAULT="$HOME/.config/tofi/config"
 # Permite forzar el engine globalmente para testear en bloque:
 #   PICKER_ENGINE=tofi ./rofi-audio.sh
 # o por script suelto pasando --tofi a rofi_core.
-PICKER_ENGINE="${PICKER_ENGINE:-rofi}"
+if [[ -z "${PICKER_ENGINE:-}" ]]; then
+  if command -v rofi >/dev/null 2>&1; then
+    PICKER_ENGINE="rofi"
+  elif command -v tofi >/dev/null 2>&1; then
+    PICKER_ENGINE="tofi"
+  elif command -v noctalia >/dev/null 2>&1; then
+    PICKER_ENGINE="noctalia"
+  else
+    # Mantener un valor útil para que el error indique el binario esperado.
+    PICKER_ENGINE="rofi"
+  fi
+fi
 
 # Timeout en segundos para cualquier picker (0 o vacío = sin timeout).
 # Se puede definir desde fuera:
