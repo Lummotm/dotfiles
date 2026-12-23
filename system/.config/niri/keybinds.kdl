@@ -5,7 +5,7 @@ binds {
   Super+Tab { toggle-overview; }
   Alt+Tab { spawn-sh "noctalia msg window-switcher hold"; }
 
-  Super+Alt+E hotkey-overlay-title="Launch file manager (Nautilus)" { spawn "nautilus"; }
+  Super+Alt+E hotkey-overlay-title="Launch file manager (Nautilus)" { spawn "luciole"; }
   Super+E hotkey-overlay-title="Launch file manager (Yazi)" { spawn "kitty" "--title=yazi" "-e" "yazi"; }
   Super+Q hotkey-overlay-title="Launch Tmux session" { spawn ".config/tmux/bin/tmux-launcher.sh" "kitty"; }
   Super+Alt+Q hotkey-overlay-title="Launch new terminal" { spawn "kitty"; }
@@ -121,7 +121,6 @@ binds {
   Super+Print hotkey-overlay-title="Screenshot (selected region)" { screenshot show-pointer=false; }
   Shift+Print hotkey-overlay-title="Screenshot (current window)" { spawn "niri" "msg" "action" "screenshot-window" "--write-to-disk=false"; }
 
-  // F8 hotkey-overlay-title="Toggle touchpad" { spawn "~/bin/sys/touchpad-toggle.sh" "niri"; }
   Super+Escape { toggle-keyboard-shortcuts-inhibit; }
 
   XF86AudioPlay  { spawn "playerctl" "play-pause"; }
