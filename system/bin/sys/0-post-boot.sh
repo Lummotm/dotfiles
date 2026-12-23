@@ -4,11 +4,14 @@
 SCRIPTS=(
   "battery-notification.sh"
 )
-AC_STATUS="/sys/class/power_supply/AC0/online"
 STATUS=0
-if [[ -r "$AC_STATUS" ]]; then
-  STATUS=$(<"$AC_STATUS")
-fi
+for power_supply in /sys/class/power_supply/*; do
+  if [[ -r "$power_supply/type" && "$(cat "$power_supply/type")" == "Mains" &&
+    -r "$power_supply/online" ]]; then
+    STATUS=$(<"$power_supply/online")
+    break
+  fi
+done
 
 for s in "${SCRIPTS[@]}"; do
   pkill -f "$s"
@@ -26,6 +29,10 @@ mpd-mpris &
 "$HOME/bin/sys/mute-sound.sh"
 "$HOME"/bin/sys/monitor-toggle.sh startup
 mpc stop
+
+# Mantener la batería del portátil al 80 % por defecto. El script comprueba
+# si el hardware expone charge_control_end_threshold y sale en un sobremesa.
+"$HOME/bin/sys/init-power.sh"
 
 # Launch stuff when on charger
 if [[ "$STATUS" == "1" ]]; then
