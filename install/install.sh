@@ -1004,8 +1004,10 @@ setup_sudoers() {
   fi
 
   if [ -f "$REPO_DIR/extra/sudoers/custom-rules" ]; then
-    if sudo visudo -cf "$REPO_DIR/extra/sudoers/custom-rules" &>/dev/null; then
-      sudo cp "$REPO_DIR/extra/sudoers/custom-rules" /etc/sudoers.d/custom-rules
+    local custom_rules="/tmp/dotfiles-custom-rules"
+    sed "s/^davidn[[:space:]]/$USER /" "$REPO_DIR/extra/sudoers/custom-rules" >"$custom_rules"
+    if sudo visudo -cf "$custom_rules" &>/dev/null; then
+      sudo cp "$custom_rules" /etc/sudoers.d/custom-rules
       sudo chmod 440 /etc/sudoers.d/custom-rules
     else
       error_log "Errores de sintaxis en custom-rules"
@@ -1013,8 +1015,17 @@ setup_sudoers() {
   fi
 
   if [[ "$machine_type" == "laptop" && -f "$REPO_DIR/extra/sudoers/laptop-rules" ]]; then
-    if sudo visudo -cf "$REPO_DIR/extra/sudoers/laptop-rules" &>/dev/null; then
-      sudo cp "$REPO_DIR/extra/sudoers/laptop-rules" /etc/sudoers.d/laptop-rules
+    local laptop_rules="/tmp/dotfiles-laptop-rules"
+    local battery_threshold
+    local -a laptop_sed_args
+    battery_threshold=$(find /sys/class/power_supply -maxdepth 2 -type f \
+      -name charge_control_end_threshold -print -quit 2>/dev/null || true)
+    laptop_sed_args=(-e "s/^davidn[[:space:]]/$USER /")
+    [[ -n "$battery_threshold" ]] &&
+      laptop_sed_args+=(-e "s#/sys/class/power_supply/BAT0/charge_control_end_threshold#$battery_threshold#")
+    sed "${laptop_sed_args[@]}" "$REPO_DIR/extra/sudoers/laptop-rules" >"$laptop_rules"
+    if sudo visudo -cf "$laptop_rules" &>/dev/null; then
+      sudo cp "$laptop_rules" /etc/sudoers.d/laptop-rules
       sudo chmod 440 /etc/sudoers.d/laptop-rules
     else
       error_log "Errores de sintaxis en laptop-rules"
