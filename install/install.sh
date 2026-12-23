@@ -40,6 +40,7 @@ TRACKED_FILES=(
   "system/.config/niri/noctalia.kdl"
   "system/.config/nvim/lua/matugen.lua"
   "system/.sage"
+  "system/.config/mpd"
 )
 
 # Carpetas que deben ser reales (no symlinks) para que stow enlace
