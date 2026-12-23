@@ -2,4 +2,4 @@
 rmpc rescan
 rmpc update
 # talis --start-minimized &
-kitty --title "rmpc" rmpc
+exec kitty --class=rmpc --title=rmpc rmpc

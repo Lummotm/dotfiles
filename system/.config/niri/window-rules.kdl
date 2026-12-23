@@ -13,6 +13,13 @@ window-rule {
   block-out-from "screencast"
 }
 
+window-rule {
+  // Kitty is launched with this stable app-id; the title can change during
+  // startup when RMPC takes over the terminal.
+  match app-id="rmpc"
+  open-maximized true
+}
+
 //Steam Nofications
 window-rule {
   match app-id="steam" title=r#"^notificationtoasts_\d+_desktop$"#
