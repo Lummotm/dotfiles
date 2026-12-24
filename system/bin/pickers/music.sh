@@ -327,6 +327,7 @@ fi
 
 selection=$(printf '%s\n' \
   "$TOGGLE" "$NEXT" "$PREV" "$STOP" "$LIST" \
+  "Seek -10s" "Seek +10s" \
   "$REPEAT_OPT" "$RANDOM_OPT" "$CONSUME_OPT" \
   "Volume -5%" "Volume +5%" "$MUTE_OPT" \
   "Volume 25%" "Volume 50%" "Volume 75%" "Volume 100%" \
@@ -348,6 +349,14 @@ case "$selection" in
   notification "Stopped" "Queue cleared" media-playback-stop
   ;;
 "$LIST") show_queue ;;
+"Seek -10s")
+  mpc seek -00:00:10 >/dev/null
+  notification "Seek" "-10s" media-seek-backward
+  ;;
+"Seek +10s")
+  mpc seek +00:00:10 >/dev/null
+  notification "Seek" "+10s" media-seek-forward
+  ;;
 "$RANDOM_OPT")
   mpc random >/dev/null
   notification "Random" "$(mpc_flag random)" media-playlist-shuffle
