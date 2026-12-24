@@ -23,6 +23,7 @@ OPT_ALL_SONGS=$'\uf001 All Songs'
 OPT_PLAY_ALL="[Play All]"
 OPT_SHUFFLE_ALL="[Shuffle All]"
 OPT_ADD_ALL="[Add All to Queue]"
+OPT_EXIT="[Exit]"
 
 # ---------- Helpers ----------
 # menu "prompt" "mesg" [selected_row]   (opciones por stdin)
@@ -109,11 +110,14 @@ show_all_songs() {
     refresh_state
     files=$(mpc listall)
     chosen=$({
-      printf '%s\n' "$OPT_PLAY_ALL" "$OPT_SHUFFLE_ALL" "$OPT_ADD_ALL"
+      printf '%s\n' "$OPT_PLAY_ALL" "$OPT_SHUFFLE_ALL" "$OPT_ADD_ALL" "$OPT_EXIT"
       printf '%s\n' "$files"
     } |
       menu "Search Song: " "$current_track")
     case "$chosen" in
+    "$OPT_EXIT")
+      exit 0
+      ;;
     "$OPT_PLAY_ALL" | "$OPT_SHUFFLE_ALL")
       [[ -n "$files" ]] || return 0
       mpc clear >/dev/null
@@ -143,8 +147,12 @@ show_albums() {
   local chosen
   while true; do
     refresh_state
-    chosen=$(mpc list album | grep -v '^[[:space:]]*$' | menu "Choose Album: " "$current_track")
+    chosen=$({
+      mpc list album | grep -v '^[[:space:]]*$'
+      printf '%s\n' "$OPT_EXIT"
+    } | menu "Choose Album: " "$current_track")
     [[ -n "$chosen" ]] || return 0
+    [[ "$chosen" == "$OPT_EXIT" ]] && exit 0
     mpc clear >/dev/null
     if mpc findadd album "$chosen" >/dev/null; then
       mpc play >/dev/null
@@ -157,8 +165,12 @@ show_artists() {
   local chosen files marked sel n uri
   while true; do
     refresh_state
-    chosen=$(mpc list artist | grep -v '^[[:space:]]*$' | menu "Choose Artist: " "$current_track")
+    chosen=$({
+      mpc list artist | grep -v '^[[:space:]]*$'
+      printf '%s\n' "$OPT_EXIT"
+    } | menu "Choose Artist: " "$current_track")
     [[ -n "$chosen" ]] || return 0
+    [[ "$chosen" == "$OPT_EXIT" ]] && exit 0
 
     while true; do
       refresh_state
@@ -169,11 +181,12 @@ show_artists() {
         awk '{ printf "[%d] %s\n", NR, $0 }')
 
       sel=$({
-        printf '%s\n' "$OPT_PLAY_ALL" "$OPT_SHUFFLE_ALL" "$OPT_ADD_ALL"
+        printf '%s\n' "$OPT_PLAY_ALL" "$OPT_SHUFFLE_ALL" "$OPT_ADD_ALL" "$OPT_EXIT"
         printf '%s\n' "$marked"
       } | menu "Songs: " "$current_track")
 
       [[ -z "$sel" ]] && break
+      [[ "$sel" == "$OPT_EXIT" ]] && exit 0
 
       case "$sel" in
       "$OPT_PLAY_ALL" | "$OPT_SHUFFLE_ALL")
@@ -208,9 +221,12 @@ show_playlists() {
   local chosen
   while true; do
     refresh_state
-    chosen=$(mpc lsplaylists | grep -v -e '^[[:space:]]*$' -e '^tmp\.m3u$' |
-      menu "Playlist: " "$current_track")
+    chosen=$({
+      mpc lsplaylists | grep -v -e '^[[:space:]]*$' -e '^tmp\.m3u$'
+      printf '%s\n' "$OPT_EXIT"
+    } | menu "Playlist: " "$current_track")
     [[ -n "$chosen" ]] || return 0
+    [[ "$chosen" == "$OPT_EXIT" ]] && exit 0
     if mpc load "${chosen%.m3u}" >/dev/null; then
       mpc play >/dev/null
       notify_track "Playing"
@@ -228,12 +244,15 @@ show_queue() {
     refresh_state
     pos=$(mpc current -f '%position%')
     list=$({
-      printf '%s\n' "$shuffle_opt" "$remove_opt" "$clear_opt"
+      printf '%s\n' "$shuffle_opt" "$remove_opt" "$clear_opt" "$OPT_EXIT"
       mpc playlist -f '[%artist% - ]%title%' |
         awk -v cur="$pos" '{ printf "%s [%d] %s\n", (NR == cur ? ">" : " "), NR, $0 }'
     } | menu "Queue: " "$current_track")
     [[ -z "$list" ]] && return 0
     case "$list" in
+    "$OPT_EXIT")
+      exit 0
+      ;;
     "$shuffle_opt")
       mpc shuffle >/dev/null
       notification "Queue" "Shuffled" media-playlist-shuffle
@@ -263,11 +282,12 @@ show_queue() {
 
 show_sources() {
   local sel
-  sel=$(printf '%s\n' "$OPT_PLAYLISTS" "$OPT_ALBUMS" "$OPT_ARTISTS" "$OPT_ALL_SONGS" |
+  sel=$(printf '%s\n' "$OPT_PLAYLISTS" "$OPT_ALBUMS" "$OPT_ARTISTS" "$OPT_ALL_SONGS" "$OPT_EXIT" |
     menu "Search by: " "$current_track")
   [[ -z "$sel" ]] && exit 0
 
   case "$sel" in
+  "$OPT_EXIT") exit 0 ;;
   "$OPT_ALBUMS") show_albums ;;
   "$OPT_ARTISTS") show_artists ;;
   "$OPT_ALL_SONGS") show_all_songs ;;
@@ -402,7 +422,7 @@ while true; do
     "$REPEAT_OPT" "$RANDOM_OPT" "$CONSUME_OPT" \
     "Volume -5%" "Volume +5%" "$MUTE_OPT" \
     "Volume 25%" "Volume 50%" "Volume 75%" "Volume 100%" \
-    "$OPT_PLAYLISTS" "$OPT_ALBUMS" "$OPT_ARTISTS" "$OPT_ALL_SONGS" |
+    "$OPT_PLAYLISTS" "$OPT_ALBUMS" "$OPT_ARTISTS" "$OPT_ALL_SONGS" "$OPT_EXIT" |
     menu "Select: " "$current_track" 0)
 
   # Escape / cancelar en el menú principal: salir
@@ -466,6 +486,7 @@ while true; do
   "$OPT_ALBUMS") show_albums ;;
   "$OPT_ARTISTS") show_artists ;;
   "$OPT_ALL_SONGS") show_all_songs ;;
+  "$OPT_EXIT") exit 0 ;;
   Volume\ *)
     vol="${selection#Volume }"
     mpc volume "${vol%\%}" >/dev/null
