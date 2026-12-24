@@ -73,8 +73,10 @@ show_all_songs() {
   } |
     menu "Search Song: " "")
   if [[ "$chosen" == "$OPT_PLAY_ALL" ]]; then
-    mpc update
-    printf '%s\n' "$files" | mpc add
+    [[ -n "$files" ]] || return 0
+    mpc update >/dev/null
+    mpc clear >/dev/null
+    printf '%s\n' "$files" | mpc add >/dev/null
     mpc play >/dev/null
   elif [[ -n "$chosen" ]]; then
     mpc add "$chosen"
@@ -84,17 +86,19 @@ show_all_songs() {
 
 show_albums() {
   local chosen
-  chosen=$(mpc list album | menu "Choose Album: " "")
+  chosen=$(mpc list album | grep -v '^[[:space:]]*$' | menu "Choose Album: " "")
   if [[ -n "$chosen" ]]; then
-    mpc findadd album "$chosen" && mpc play >/dev/null
+    mpc clear >/dev/null
+    mpc findadd album "$chosen" >/dev/null && mpc play >/dev/null
   fi
 }
 
 show_artists() {
   local chosen
-  chosen=$(mpc list artist | menu "Choose Artist: " "")
+  chosen=$(mpc list artist | grep -v '^[[:space:]]*$' | menu "Choose Artist: " "")
   if [[ -n "$chosen" ]]; then
-    mpc findadd artist "$chosen" && mpc play >/dev/null
+    mpc clear >/dev/null
+    mpc findadd artist "$chosen" >/dev/null && mpc play >/dev/null
   fi
 }
 
