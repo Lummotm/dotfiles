@@ -429,27 +429,35 @@ while true; do
   [[ -z "$selection" ]] && exit 0
 
   case "$selection" in
-  "$TOGGLE") toggle_playback ;;
+  "$TOGGLE")
+    toggle_playback
+    exit 0
+    ;;
   "$NEXT")
     mpc next >/dev/null
     notify_track "Playing"
+    exit 0
     ;;
   "$PREV")
     mpc prev >/dev/null
     notify_track "Playing"
+    exit 0
     ;;
   "$STOP")
     mpc stop >/dev/null && mpc clear >/dev/null
     notification "Stopped" "Queue cleared" media-playback-stop
+    exit 0
     ;;
   "$LIST") show_queue ;;
   "Seek -10s")
     mpc seek -00:00:10 >/dev/null
     notification "Seek" "-10s" media-seek-backward
+    exit 0
     ;;
   "Seek +10s")
     mpc seek +00:00:10 >/dev/null
     notification "Seek" "+10s" media-seek-forward
+    exit 0
     ;;
   "$RANDOM_OPT")
     mpc random >/dev/null
