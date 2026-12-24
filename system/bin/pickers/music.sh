@@ -14,6 +14,7 @@ TOGGLE=$'\U000f040e Play/Pause'
 NEXT=$'\U000f04ad Next'
 PREV=$'\U000f04ae Prev'
 STOP=$'\U000f06c9 Clear'
+LIST=$'\uf03a Queue'
 
 OPT_ALBUMS=$'\ue78c Albums'
 OPT_ARTISTS=$'\U000f0009 Artists'
@@ -122,6 +123,24 @@ show_playlists() {
   fi
 }
 
+show_queue() {
+  local pos list sel
+  pos=$(mpc current -f '%position%')
+  list=$(mpc playlist -f '[%artist% - ]%title%' |
+    awk -v cur="$pos" '{ printf "%s [%d] %s\n", (NR == cur ? ">" : " "), NR, $0 }')
+  if [[ -z "$list" ]]; then
+    notification "Queue" "Queue is empty"
+    return 0
+  fi
+  sel=$(printf '%s\n' "$list" | menu "Queue: " "$current_track")
+  [[ -z "$sel" ]] && return 0
+  sel="${sel#*[}"
+  sel="${sel%%]*}"
+  if [[ "$sel" =~ ^[0-9]+$ ]]; then
+    mpc play "$sel" >/dev/null && notify_track "Playing"
+  fi
+}
+
 show_sources() {
   local sel
   sel=$(printf '%s\n' "$OPT_PLAYLISTS" "$OPT_ALBUMS" "$OPT_ARTISTS" "$OPT_ALL_SONGS" |
@@ -188,7 +207,7 @@ if [[ "$(playlist_len)" -eq 0 ]]; then
 fi
 
 selection=$(printf '%s\n' \
-  "$TOGGLE" "$NEXT" "$PREV" "$STOP" \
+  "$TOGGLE" "$NEXT" "$PREV" "$STOP" "$LIST" \
   "$REPEAT_OPT" "$RANDOM_OPT" "$CONSUME_OPT" \
   "Volume -5%" "Volume +5%" "$MUTE_OPT" \
   "Volume 25%" "Volume 50%" "Volume 75%" "Volume 100%" \
@@ -216,6 +235,7 @@ case "$selection" in
   mpc stop >/dev/null && mpc clear >/dev/null
   notification "Stopped" "Queue cleared" media-playback-stop
   ;;
+"$LIST") show_queue ;;
 "$RANDOM_OPT")
   mpc random >/dev/null
   notification "Random" "$(mpc_flag random)" media-playlist-shuffle
