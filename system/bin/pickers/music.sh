@@ -146,12 +146,45 @@ show_albums() {
 }
 
 show_artists() {
-  local chosen
+  local chosen files marked sel n uri
   chosen=$(mpc list artist | grep -v '^[[:space:]]*$' | menu "Choose Artist: " "")
-  if [[ -n "$chosen" ]]; then
+  [[ -n "$chosen" ]] || return 0
+
+  files=$(mpc find artist "$chosen")
+  [[ -n "$files" ]] || return 0
+
+  marked=$(mpc -f '[%artist% - ]%title%' find artist "$chosen" |
+    awk '{ printf "[%d] %s\n", NR, $0 }')
+
+  sel=$({
+    printf '%s\n' "$OPT_PLAY_ALL" "$OPT_SHUFFLE_ALL" "$OPT_ADD_ALL"
+    printf '%s\n' "$marked"
+  } | menu "Songs: " "$current_track")
+
+  case "$sel" in
+  "$OPT_PLAY_ALL" | "$OPT_SHUFFLE_ALL")
     mpc clear >/dev/null
-    mpc findadd artist "$chosen" >/dev/null && mpc play >/dev/null
-  fi
+    printf '%s\n' "$files" | mpc add >/dev/null
+    [[ "$sel" == "$OPT_SHUFFLE_ALL" ]] && mpc random on >/dev/null
+    mpc play >/dev/null
+    notify_track "Playing"
+    ;;
+  "$OPT_ADD_ALL")
+    printf '%s\n' "$files" | mpc add >/dev/null
+    notification "Queue" "Added $chosen ($(playlist_len))" media-playlist-append
+    ;;
+  \[*)
+    n="${sel#*[}"
+    n="${n%%]*}"
+    if [[ "$n" =~ ^[0-9]+$ ]]; then
+      uri=$(printf '%s\n' "$files" | sed -n "${n}p")
+      [[ -n "$uri" ]] || return 0
+      mpc add "$uri" >/dev/null
+      play_last_added >/dev/null
+      notify_track "Playing"
+    fi
+    ;;
+  esac
 }
 
 show_playlists() {
