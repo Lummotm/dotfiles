@@ -4,6 +4,11 @@
 
 source "$HOME/bin/pickers/dependencies/core.sh"
 
+command -v mpc >/dev/null 2>&1 || {
+  echo "music: 'mpc' not found (install mpd / mpc)" >&2
+  exit 127
+}
+
 # ---------- Etiquetas (Nerd Font) ----------
 TOGGLE=$'\U000f040e Play/Pause'
 NEXT=$'\U000f04ad Next'
@@ -41,11 +46,17 @@ notification() {
   notify-send -r 99 -t 1500 -u low "$1" "$2" -i "${3:-multimedia-player}"
 }
 
+if ! mpc status >/dev/null 2>&1; then
+  notification "Music" "Cannot connect to MPD" dialog-error
+  echo "music: cannot connect to MPD (is mpd running?)" >&2
+  exit 1
+fi
+
 # Notifica la pista actual, con título opcional ("Playing" por defecto)
 notify_track() {
   local t
   t=$(mpc -f '[%artist% - ]%title%' current)
-  notification "${1:-Playing}" "$(escape_markup "${t:-Nothing playing}")" \
+  notification "${1:-Playing}" "${t:-Nothing playing}" \
     "${2:-media-playback-start}"
 }
 
@@ -127,14 +138,21 @@ show_sources() {
 
 # ---------- Estado ----------
 status_output=$(mpc)
-current_title=$(mpc -f '%title%' current)
+current_title=$(mpc -f '[%artist% - ]%title%' current)
 
 if [[ -z "$current_title" ]]; then
   current_track="Nothing is currently playing"
-elif [[ "$status_output" == *paused* ]]; then
-  current_track="Paused: $(escape_markup "$current_title")"
 else
-  current_track="Currently Playing: $(escape_markup "$current_title")"
+  case "$status_output" in
+  *"[playing]"*) prefix="Currently Playing" ;;
+  *"[paused]"*) prefix="Paused" ;;
+  *) prefix="Stopped" ;;
+  esac
+  state_line=$(printf '%s\n' "$status_output" | grep -m1 -E '^\[(playing|paused)\]')
+  track_info=$(printf '%s\n' "$state_line" |
+    sed -E 's/^\[[a-z]+\][[:space:]]*//; s/[[:space:]]+/ /g; s/^ //; s/ $//')
+  current_track="$prefix: $(escape_markup "$current_title")"
+  [[ -n "$track_info" ]] && current_track+=" — $track_info"
 fi
 
 onoff() { [[ "$status_output" == *"$1: on"* ]] && echo On || echo Off; }
@@ -178,12 +196,15 @@ case "$selection" in
   ;;
 "$NEXT")
   mpc next >/dev/null
+  notify_track "Playing"
   ;;
 "$PREV")
   mpc prev >/dev/null
+  notify_track "Playing"
   ;;
 "$STOP")
   mpc stop >/dev/null && mpc clear >/dev/null
+  notification "Stopped" "Queue cleared" media-playback-stop
   ;;
 "$RANDOM_OPT")
   mpc random >/dev/null
