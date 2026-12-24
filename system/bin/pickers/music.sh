@@ -61,6 +61,31 @@ notify_track() {
     "${2:-media-playback-start}"
 }
 
+toggle_playback() {
+  mpc toggle >/dev/null
+  if [[ "$(mpc)" == *"[playing]"* ]]; then
+    notify_track "Playing"
+  else
+    notify_track "Paused" media-playback-pause
+  fi
+}
+
+usage() {
+  cat <<'EOF'
+Usage: music.sh [action]
+
+Without arguments, opens the interactive music picker.
+
+Actions (for media keys / scripts):
+  toggle, play, pause   Control playback
+  next, prev, stop      Change track / stop playback
+  status                Print current track and volume
+  -h, --help            Show this help
+
+Environment: PICKER_ENGINE=rofi|tofi|noctalia, PICKER_TIMEOUT=seconds
+EOF
+}
+
 # Lee el estado actual (tras cambiarlo) desde mpc
 mpc_flag() { mpc | grep -o "$1: [a-z]*" | head -n1 | cut -d' ' -f2; }
 
@@ -200,6 +225,64 @@ else
   MUTE_OPT=$'\uf028 Unmute'
 fi
 
+# ---------- Acciones no interactivas ----------
+case "${1:-}" in
+"") ;;
+toggle)
+  toggle_playback
+  exit 0
+  ;;
+play)
+  if [[ "$(playlist_len)" -eq 0 ]]; then
+    notification "Music" "Queue is empty"
+    exit 1
+  fi
+  mpc play >/dev/null
+  notify_track "Playing"
+  exit 0
+  ;;
+pause)
+  mpc pause >/dev/null 2>&1 || true
+  notify_track "Paused" media-playback-pause
+  exit 0
+  ;;
+next)
+  mpc next >/dev/null 2>&1 || true
+  notify_track "Playing"
+  exit 0
+  ;;
+prev)
+  mpc prev >/dev/null 2>&1 || true
+  notify_track "Playing"
+  exit 0
+  ;;
+stop)
+  mpc stop >/dev/null 2>&1 || true
+  notification "Stopped" "Playback stopped" media-playback-stop
+  exit 0
+  ;;
+status)
+  if [[ -z "$current_title" ]]; then
+    echo "Nothing is playing"
+  elif [[ -n "$track_info" ]]; then
+    echo "$prefix: $current_title — $track_info"
+  else
+    echo "$prefix: $current_title"
+  fi
+  mpc volume
+  exit 0
+  ;;
+-h | --help)
+  usage
+  exit 0
+  ;;
+*)
+  echo "music: unknown action '$1'" >&2
+  usage >&2
+  exit 2
+  ;;
+esac
+
 # ---------- Menú principal ----------
 if [[ "$(playlist_len)" -eq 0 ]]; then
   show_sources
@@ -215,14 +298,7 @@ selection=$(printf '%s\n' \
   menu "Select: " "$current_track" 0)
 
 case "$selection" in
-"$TOGGLE")
-  mpc toggle >/dev/null
-  if [[ "$(mpc)" == *"[playing]"* ]]; then
-    notify_track "Playing"
-  else
-    notify_track "Paused" media-playback-pause
-  fi
-  ;;
+"$TOGGLE") toggle_playback ;;
 "$NEXT")
   mpc next >/dev/null
   notify_track "Playing"
