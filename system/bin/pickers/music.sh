@@ -21,6 +21,8 @@ OPT_ARTISTS=$'\U000f0009 Artists'
 OPT_PLAYLISTS=$'\U000f0411 Playlists'
 OPT_ALL_SONGS=$'\uf001 All Songs'
 OPT_PLAY_ALL="[Play All]"
+OPT_SHUFFLE_ALL="[Shuffle All]"
+OPT_ADD_ALL="[Add All to Queue]"
 
 # ---------- Helpers ----------
 # menu "prompt" "mesg" [selected_row]   (opciones por stdin)
@@ -105,20 +107,33 @@ show_all_songs() {
   local files chosen
   files=$(mpc listall)
   chosen=$({
-    printf '%s\n' "$OPT_PLAY_ALL"
+    printf '%s\n' "$OPT_PLAY_ALL" "$OPT_SHUFFLE_ALL" "$OPT_ADD_ALL"
     printf '%s\n' "$files"
   } |
     menu "Search Song: " "")
-  if [[ "$chosen" == "$OPT_PLAY_ALL" ]]; then
+  case "$chosen" in
+  "$OPT_PLAY_ALL" | "$OPT_SHUFFLE_ALL")
     [[ -n "$files" ]] || return 0
-    mpc update >/dev/null
     mpc clear >/dev/null
     printf '%s\n' "$files" | mpc add >/dev/null
+    [[ "$chosen" == "$OPT_SHUFFLE_ALL" ]] && mpc random on >/dev/null
     mpc play >/dev/null
-  elif [[ -n "$chosen" ]]; then
-    mpc add "$chosen"
+    notify_track "Playing"
+    ;;
+  "$OPT_ADD_ALL")
+    [[ -n "$files" ]] || return 0
+    printf '%s\n' "$files" | mpc add >/dev/null
+    notification "Queue" "Added all songs ($(playlist_len))" media-playlist-append
+    ;;
+  "")
+    return 0
+    ;;
+  *)
+    mpc add "$chosen" >/dev/null
     play_last_added >/dev/null
-  fi
+    notify_track "Playing"
+    ;;
+  esac
 }
 
 show_albums() {
