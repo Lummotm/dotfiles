@@ -105,95 +105,117 @@ play_last_added() { mpc play "$(playlist_len)"; }
 
 show_all_songs() {
   local files chosen
-  files=$(mpc listall)
-  chosen=$({
-    printf '%s\n' "$OPT_PLAY_ALL" "$OPT_SHUFFLE_ALL" "$OPT_ADD_ALL"
-    printf '%s\n' "$files"
-  } |
-    menu "Search Song: " "")
-  case "$chosen" in
-  "$OPT_PLAY_ALL" | "$OPT_SHUFFLE_ALL")
-    [[ -n "$files" ]] || return 0
-    mpc clear >/dev/null
-    printf '%s\n' "$files" | mpc add >/dev/null
-    [[ "$chosen" == "$OPT_SHUFFLE_ALL" ]] && mpc random on >/dev/null
-    mpc play >/dev/null
-    notify_track "Playing"
-    ;;
-  "$OPT_ADD_ALL")
-    [[ -n "$files" ]] || return 0
-    printf '%s\n' "$files" | mpc add >/dev/null
-    notification "Queue" "Added all songs ($(playlist_len))" media-playlist-append
-    ;;
-  "")
-    return 0
-    ;;
-  *)
-    mpc add "$chosen" >/dev/null
-    play_last_added >/dev/null
-    notify_track "Playing"
-    ;;
-  esac
+  while true; do
+    refresh_state
+    files=$(mpc listall)
+    chosen=$({
+      printf '%s\n' "$OPT_PLAY_ALL" "$OPT_SHUFFLE_ALL" "$OPT_ADD_ALL"
+      printf '%s\n' "$files"
+    } |
+      menu "Search Song: " "$current_track")
+    case "$chosen" in
+    "$OPT_PLAY_ALL" | "$OPT_SHUFFLE_ALL")
+      [[ -n "$files" ]] || return 0
+      mpc clear >/dev/null
+      printf '%s\n' "$files" | mpc add >/dev/null
+      [[ "$chosen" == "$OPT_SHUFFLE_ALL" ]] && mpc random on >/dev/null
+      mpc play >/dev/null
+      notify_track "Playing"
+      ;;
+    "$OPT_ADD_ALL")
+      [[ -n "$files" ]] || return 0
+      printf '%s\n' "$files" | mpc add >/dev/null
+      notification "Queue" "Added all songs ($(playlist_len))" media-playlist-append
+      ;;
+    "")
+      return 0
+      ;;
+    *)
+      mpc add "$chosen" >/dev/null
+      play_last_added >/dev/null
+      notify_track "Playing"
+      ;;
+    esac
+  done
 }
 
 show_albums() {
   local chosen
-  chosen=$(mpc list album | grep -v '^[[:space:]]*$' | menu "Choose Album: " "")
-  if [[ -n "$chosen" ]]; then
+  while true; do
+    refresh_state
+    chosen=$(mpc list album | grep -v '^[[:space:]]*$' | menu "Choose Album: " "$current_track")
+    [[ -n "$chosen" ]] || return 0
     mpc clear >/dev/null
-    mpc findadd album "$chosen" >/dev/null && mpc play >/dev/null
-  fi
+    if mpc findadd album "$chosen" >/dev/null; then
+      mpc play >/dev/null
+      notify_track "Playing"
+    fi
+  done
 }
 
 show_artists() {
   local chosen files marked sel n uri
-  chosen=$(mpc list artist | grep -v '^[[:space:]]*$' | menu "Choose Artist: " "")
-  [[ -n "$chosen" ]] || return 0
+  while true; do
+    refresh_state
+    chosen=$(mpc list artist | grep -v '^[[:space:]]*$' | menu "Choose Artist: " "$current_track")
+    [[ -n "$chosen" ]] || return 0
 
-  files=$(mpc find artist "$chosen")
-  [[ -n "$files" ]] || return 0
+    while true; do
+      refresh_state
+      files=$(mpc find artist "$chosen")
+      [[ -n "$files" ]] || break
 
-  marked=$(mpc -f '[%artist% - ]%title%' find artist "$chosen" |
-    awk '{ printf "[%d] %s\n", NR, $0 }')
+      marked=$(mpc -f '[%artist% - ]%title%' find artist "$chosen" |
+        awk '{ printf "[%d] %s\n", NR, $0 }')
 
-  sel=$({
-    printf '%s\n' "$OPT_PLAY_ALL" "$OPT_SHUFFLE_ALL" "$OPT_ADD_ALL"
-    printf '%s\n' "$marked"
-  } | menu "Songs: " "$current_track")
+      sel=$({
+        printf '%s\n' "$OPT_PLAY_ALL" "$OPT_SHUFFLE_ALL" "$OPT_ADD_ALL"
+        printf '%s\n' "$marked"
+      } | menu "Songs: " "$current_track")
 
-  case "$sel" in
-  "$OPT_PLAY_ALL" | "$OPT_SHUFFLE_ALL")
-    mpc clear >/dev/null
-    printf '%s\n' "$files" | mpc add >/dev/null
-    [[ "$sel" == "$OPT_SHUFFLE_ALL" ]] && mpc random on >/dev/null
-    mpc play >/dev/null
-    notify_track "Playing"
-    ;;
-  "$OPT_ADD_ALL")
-    printf '%s\n' "$files" | mpc add >/dev/null
-    notification "Queue" "Added $chosen ($(playlist_len))" media-playlist-append
-    ;;
-  \[*)
-    n="${sel#*[}"
-    n="${n%%]*}"
-    if [[ "$n" =~ ^[0-9]+$ ]]; then
-      uri=$(printf '%s\n' "$files" | sed -n "${n}p")
-      [[ -n "$uri" ]] || return 0
-      mpc add "$uri" >/dev/null
-      play_last_added >/dev/null
-      notify_track "Playing"
-    fi
-    ;;
-  esac
+      [[ -z "$sel" ]] && break
+
+      case "$sel" in
+      "$OPT_PLAY_ALL" | "$OPT_SHUFFLE_ALL")
+        mpc clear >/dev/null
+        printf '%s\n' "$files" | mpc add >/dev/null
+        [[ "$sel" == "$OPT_SHUFFLE_ALL" ]] && mpc random on >/dev/null
+        mpc play >/dev/null
+        notify_track "Playing"
+        ;;
+      "$OPT_ADD_ALL")
+        printf '%s\n' "$files" | mpc add >/dev/null
+        notification "Queue" "Added $chosen ($(playlist_len))" media-playlist-append
+        ;;
+      \[*)
+        n="${sel#*[}"
+        n="${n%%]*}"
+        if [[ "$n" =~ ^[0-9]+$ ]]; then
+          uri=$(printf '%s\n' "$files" | sed -n "${n}p")
+          if [[ -n "$uri" ]]; then
+            mpc add "$uri" >/dev/null
+            play_last_added >/dev/null
+            notify_track "Playing"
+          fi
+        fi
+        ;;
+      esac
+    done
+  done
 }
 
 show_playlists() {
   local chosen
-  chosen=$(mpc lsplaylists | grep -v -e '^[[:space:]]*$' -e '^tmp\.m3u$' |
-    menu "Playlist: " "")
-  if [[ -n "$chosen" ]]; then
-    mpc load "${chosen%.m3u}" && mpc play >/dev/null
-  fi
+  while true; do
+    refresh_state
+    chosen=$(mpc lsplaylists | grep -v -e '^[[:space:]]*$' -e '^tmp\.m3u$' |
+      menu "Playlist: " "$current_track")
+    [[ -n "$chosen" ]] || return 0
+    if mpc load "${chosen%.m3u}" >/dev/null; then
+      mpc play >/dev/null
+      notify_track "Playing"
+    fi
+  done
 }
 
 show_queue() {
@@ -201,38 +223,42 @@ show_queue() {
   local shuffle_opt="[Shuffle Queue]"
   local remove_opt="[Remove Current Track]"
   local clear_opt="[Clear Queue]"
-  pos=$(mpc current -f '%position%')
-  list=$({
-    printf '%s\n' "$shuffle_opt" "$remove_opt" "$clear_opt"
-    mpc playlist -f '[%artist% - ]%title%' |
-      awk -v cur="$pos" '{ printf "%s [%d] %s\n", (NR == cur ? ">" : " "), NR, $0 }'
-  } | menu "Queue: " "$current_track")
-  [[ -z "$list" ]] && return 0
-  case "$list" in
-  "$shuffle_opt")
-    mpc shuffle >/dev/null
-    notification "Queue" "Shuffled" media-playlist-shuffle
-    return 0
-    ;;
-  "$remove_opt")
-    if [[ "$pos" =~ ^[0-9]+$ ]]; then
-      mpc del "$pos" >/dev/null
-      notification "Queue" "Removed current track" media-playlist-remove
+  while true; do
+    [[ "$(playlist_len)" -eq 0 ]] && return 0
+    refresh_state
+    pos=$(mpc current -f '%position%')
+    list=$({
+      printf '%s\n' "$shuffle_opt" "$remove_opt" "$clear_opt"
+      mpc playlist -f '[%artist% - ]%title%' |
+        awk -v cur="$pos" '{ printf "%s [%d] %s\n", (NR == cur ? ">" : " "), NR, $0 }'
+    } | menu "Queue: " "$current_track")
+    [[ -z "$list" ]] && return 0
+    case "$list" in
+    "$shuffle_opt")
+      mpc shuffle >/dev/null
+      notification "Queue" "Shuffled" media-playlist-shuffle
+      continue
+      ;;
+    "$remove_opt")
+      if [[ "$pos" =~ ^[0-9]+$ ]]; then
+        mpc del "$pos" >/dev/null
+        notification "Queue" "Removed current track" media-playlist-remove
+      fi
+      continue
+      ;;
+    "$clear_opt")
+      mpc stop >/dev/null 2>&1 || true
+      mpc clear >/dev/null
+      notification "Stopped" "Queue cleared" media-playback-stop
+      return 0
+      ;;
+    esac
+    sel="${list#*[}"
+    sel="${sel%%]*}"
+    if [[ "$sel" =~ ^[0-9]+$ ]]; then
+      mpc play "$sel" >/dev/null && notify_track "Playing"
     fi
-    return 0
-    ;;
-  "$clear_opt")
-    mpc stop >/dev/null 2>&1 || true
-    mpc clear >/dev/null
-    notification "Stopped" "Queue cleared" media-playback-stop
-    return 0
-    ;;
-  esac
-  sel="${list#*[}"
-  sel="${sel%%]*}"
-  if [[ "$sel" =~ ^[0-9]+$ ]]; then
-    mpc play "$sel" >/dev/null && notify_track "Playing"
-  fi
+  done
 }
 
 show_sources() {
