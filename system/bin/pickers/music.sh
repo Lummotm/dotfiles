@@ -172,6 +172,15 @@ fi
 REPEAT_OPT=$'\U000f0456 Repeat: '"$REPEAT_LABEL"
 CONSUME_OPT=$'\U000f10d8 Consume: '"$(onoff consume)"
 
+MUTE_STATE="${XDG_RUNTIME_DIR:-/tmp}/pickers-music-mute-$(id -u)"
+volume_percent() { mpc volume | grep -o '[0-9]\+' | head -n1; }
+current_volume=$(volume_percent)
+if [[ -n "$current_volume" && "$current_volume" -gt 0 ]]; then
+  MUTE_OPT=$'\uf026 Mute'
+else
+  MUTE_OPT=$'\uf028 Unmute'
+fi
+
 # ---------- Menú principal ----------
 if [[ "$(playlist_len)" -eq 0 ]]; then
   show_sources
@@ -181,6 +190,7 @@ fi
 selection=$(printf '%s\n' \
   "$TOGGLE" "$NEXT" "$PREV" "$STOP" \
   "$REPEAT_OPT" "$RANDOM_OPT" "$CONSUME_OPT" \
+  "Volume -5%" "Volume +5%" "$MUTE_OPT" \
   "Volume 25%" "Volume 50%" "Volume 75%" "Volume 100%" \
   "$OPT_PLAYLISTS" "$OPT_ALBUMS" "$OPT_ARTISTS" "$OPT_ALL_SONGS" |
   menu "Select: " "$current_track" 0)
@@ -222,6 +232,21 @@ case "$selection" in
   mpc consume >/dev/null
   notification "Consume" "$(mpc_flag consume)" media-playlist-consume
   ;;
+"$MUTE_OPT")
+  if [[ -n "$current_volume" && "$current_volume" -gt 0 ]]; then
+    mkdir -p "${MUTE_STATE%/*}"
+    printf '%s' "$current_volume" >"$MUTE_STATE"
+    mpc volume 0 >/dev/null
+    notification "Muted" "Volume 0%" audio-volume-muted
+  else
+    saved=""
+    [[ -f "$MUTE_STATE" ]] && saved=$(<"$MUTE_STATE")
+    [[ "$saved" =~ ^[0-9]+$ ]] || saved=50
+    mpc volume "$saved" >/dev/null
+    rm -f "$MUTE_STATE"
+    notification "Volume" "${saved}%" audio-volume-high
+  fi
+  ;;
 "$OPT_PLAYLISTS") show_playlists ;;
 "$OPT_ALBUMS") show_albums ;;
 "$OPT_ARTISTS") show_artists ;;
@@ -229,5 +254,7 @@ case "$selection" in
 Volume\ *)
   vol="${selection#Volume }"
   mpc volume "${vol%\%}" >/dev/null
+  new_volume=$(volume_percent)
+  notification "Volume" "${new_volume:+${new_volume}%}" audio-volume-high
   ;;
 esac
