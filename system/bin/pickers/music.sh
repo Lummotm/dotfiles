@@ -9,7 +9,6 @@ TOGGLE=$'\U000f040e Play/Pause'
 NEXT=$'\U000f04ad Next'
 PREV=$'\U000f04ae Prev'
 STOP=$'\U000f06c9 Clear'
-LIST=$'\uf03a List'
 
 OPT_ALBUMS=$'\ue78c Albums'
 OPT_ARTISTS=$'\U000f0009 Artists'
@@ -65,73 +64,61 @@ repeat_label() {
 
 play_last_added() { mpc play "$(playlist_len)"; }
 
+show_all_songs() {
+  local files chosen
+  files=$(mpc listall)
+  chosen=$({
+    printf '%s\n' "$OPT_PLAY_ALL"
+    printf '%s\n' "$files"
+  } |
+    menu "Search Song: " "")
+  if [[ "$chosen" == "$OPT_PLAY_ALL" ]]; then
+    mpc update
+    printf '%s\n' "$files" | mpc add
+    mpc play >/dev/null
+  elif [[ -n "$chosen" ]]; then
+    mpc add "$chosen"
+    play_last_added >/dev/null
+  fi
+}
+
+show_albums() {
+  local chosen
+  chosen=$(mpc list album | menu "Choose Album: " "")
+  if [[ -n "$chosen" ]]; then
+    mpc findadd album "$chosen" && mpc play >/dev/null
+  fi
+}
+
+show_artists() {
+  local chosen
+  chosen=$(mpc list artist | menu "Choose Artist: " "")
+  if [[ -n "$chosen" ]]; then
+    mpc findadd artist "$chosen" && mpc play >/dev/null
+  fi
+}
+
+show_playlists() {
+  local chosen
+  chosen=$(mpc lsplaylists | grep -v -e '^[[:space:]]*$' -e '^tmp\.m3u$' |
+    menu "Playlist: " "")
+  if [[ -n "$chosen" ]]; then
+    mpc load "${chosen%.m3u}" && mpc play >/dev/null
+  fi
+}
+
 show_sources() {
-  local sel chosen files
+  local sel
   sel=$(printf '%s\n' "$OPT_PLAYLISTS" "$OPT_ALBUMS" "$OPT_ARTISTS" "$OPT_ALL_SONGS" |
     menu "Search by: " "$current_track")
   [[ -z "$sel" ]] && exit 0
 
   case "$sel" in
-  "$OPT_ALBUMS")
-    chosen=$(mpc list album | menu "Choose Album: " "")
-    if [[ -n "$chosen" ]]; then
-      mpc findadd album "$chosen" && mpc play >/dev/null
-    fi
-    ;;
-  "$OPT_ARTISTS")
-    chosen=$(mpc list artist | menu "Choose Artist: " "")
-    if [[ -n "$chosen" ]]; then
-      mpc findadd artist "$chosen" && mpc play >/dev/null
-    fi
-    ;;
-  "$OPT_ALL_SONGS")
-    files=$(mpc listall)
-    chosen=$({
-      printf '%s\n' "$OPT_PLAY_ALL"
-      printf '%s\n' "$files"
-    } |
-      menu "Search Song: " "")
-    if [[ "$chosen" == "$OPT_PLAY_ALL" ]]; then
-      mpc update
-      printf '%s\n' "$files" | mpc add
-      mpc play >/dev/null
-    elif [[ -n "$chosen" ]]; then
-      mpc add "$chosen"
-      play_last_added >/dev/null
-    fi
-    ;;
-  "$OPT_PLAYLISTS")
-    chosen=$(mpc lsplaylists | grep -v -e '^[[:space:]]*$' -e '^tmp\.m3u$' |
-      menu "Playlist: " "")
-    if [[ -n "$chosen" ]]; then
-      mpc load "${chosen%.m3u}" && mpc play >/dev/null
-    fi
-    ;;
+  "$OPT_ALBUMS") show_albums ;;
+  "$OPT_ARTISTS") show_artists ;;
+  "$OPT_ALL_SONGS") show_all_songs ;;
+  "$OPT_PLAYLISTS") show_playlists ;;
   esac
-}
-
-show_track_list() {
-  local n=0 line list="" sel
-  while IFS= read -r line; do
-    ((n++))
-    list+="[$n] $line"$'\n'
-  done < <(mpc playlist)
-
-  if ((n > 1)); then
-    list="[SOURCES]"$'\n'"${list%$'\n'}"
-    sel=$(printf '%s\n' "$list" | menu "Play: " "" 0)
-    [[ -z "$sel" ]] && exit 0
-    sel="${sel#*\[}"
-    sel="${sel%%\]*}"
-  else
-    sel="SOURCES"
-  fi
-
-  if [[ "$sel" == "SOURCES" ]]; then
-    show_sources
-  else
-    mpc play "$sel" >/dev/null
-  fi
 }
 
 # ---------- Estado ----------
@@ -170,10 +157,11 @@ if [[ "$(playlist_len)" -eq 0 ]]; then
 fi
 
 selection=$(printf '%s\n' \
-  "$LIST" "$TOGGLE" "$NEXT" "$PREV" "$STOP" \
+  "$TOGGLE" "$NEXT" "$PREV" "$STOP" \
   "$REPEAT_OPT" "$RANDOM_OPT" "$CONSUME_OPT" \
-  "Volume 25%" "Volume 50%" "Volume 75%" "Volume 100%" |
-  menu "Select: " "$current_track" 1)
+  "Volume 25%" "Volume 50%" "Volume 75%" "Volume 100%" \
+  "$OPT_PLAYLISTS" "$OPT_ALBUMS" "$OPT_ARTISTS" "$OPT_ALL_SONGS" |
+  menu "Select: " "$current_track" 0)
 
 case "$selection" in
 "$TOGGLE")
@@ -209,7 +197,10 @@ case "$selection" in
   mpc consume >/dev/null
   notification "Consume" "$(mpc_flag consume)" media-playlist-consume
   ;;
-"$LIST") show_track_list ;;
+"$OPT_PLAYLISTS") show_playlists ;;
+"$OPT_ALBUMS") show_albums ;;
+"$OPT_ARTISTS") show_artists ;;
+"$OPT_ALL_SONGS") show_all_songs ;;
 Volume\ *)
   vol="${selection#Volume }"
   mpc volume "${vol%\%}" >/dev/null
