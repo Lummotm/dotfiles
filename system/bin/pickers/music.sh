@@ -217,49 +217,58 @@ show_sources() {
 }
 
 # ---------- Estado ----------
-status_output=$(mpc)
-current_title=$(mpc -f '[%artist% - ]%title%' current)
-
-if [[ -z "$current_title" ]]; then
-  current_track="Nothing is currently playing"
-else
-  case "$status_output" in
-  *"[playing]"*) prefix="Currently Playing" ;;
-  *"[paused]"*) prefix="Paused" ;;
-  *) prefix="Stopped" ;;
-  esac
-  state_line=$(printf '%s\n' "$status_output" | grep -m1 -E '^\[(playing|paused)\]')
-  track_info=$(printf '%s\n' "$state_line" |
-    sed -E 's/^\[[a-z]+\][[:space:]]*//; s/[[:space:]]+/ /g; s/^ //; s/ $//')
-  current_track="$prefix: $(escape_markup "$current_title")"
-  [[ -n "$track_info" ]] && current_track+=" — $track_info"
-fi
-
-onoff() { [[ "$status_output" == *"$1: on"* ]] && echo On || echo Off; }
-RANDOM_OPT=$'\U000f049d Random: '"$(onoff random)"
-
-# Repeat cicla: Off -> On -> Single (repeat + single) -> Off
-if [[ "$status_output" != *"repeat: on"* ]]; then
-  repeat_state=off
-  REPEAT_LABEL=Off
-elif [[ "$status_output" == *"single: off"* ]]; then
-  repeat_state=on
-  REPEAT_LABEL=On
-else
-  repeat_state=single
-  REPEAT_LABEL=Single
-fi
-REPEAT_OPT=$'\U000f0456 Repeat: '"$REPEAT_LABEL"
-CONSUME_OPT=$'\U000f10d8 Consume: '"$(onoff consume)"
-
 MUTE_STATE="${XDG_RUNTIME_DIR:-/tmp}/pickers-music-mute-$(id -u)"
 volume_percent() { mpc volume | grep -o '[0-9]\+' | head -n1; }
-current_volume=$(volume_percent)
-if [[ -n "$current_volume" && "$current_volume" -gt 0 ]]; then
-  MUTE_OPT=$'\uf026 Mute'
-else
-  MUTE_OPT=$'\uf028 Unmute'
-fi
+
+onoff() { [[ "$status_output" == *"$1: on"* ]] && echo On || echo Off; }
+
+# Recarga el estado de MPD (se llama antes de cada menú para reflejar cambios)
+refresh_state() {
+  status_output=$(mpc)
+  current_title=$(mpc -f '[%artist% - ]%title%' current)
+  prefix=""
+  track_info=""
+
+  if [[ -z "$current_title" ]]; then
+    current_track="Nothing is currently playing"
+  else
+    case "$status_output" in
+    *"[playing]"*) prefix="Currently Playing" ;;
+    *"[paused]"*) prefix="Paused" ;;
+    *) prefix="Stopped" ;;
+    esac
+    state_line=$(printf '%s\n' "$status_output" | grep -m1 -E '^\[(playing|paused)\]')
+    track_info=$(printf '%s\n' "$state_line" |
+      sed -E 's/^\[[a-z]+\][[:space:]]*//; s/[[:space:]]+/ /g; s/^ //; s/ $//')
+    current_track="$prefix: $(escape_markup "$current_title")"
+    [[ -n "$track_info" ]] && current_track+=" — $track_info"
+  fi
+
+  RANDOM_OPT=$'\U000f049d Random: '"$(onoff random)"
+
+  # Repeat cicla: Off -> On -> Single (repeat + single) -> Off
+  if [[ "$status_output" != *"repeat: on"* ]]; then
+    repeat_state=off
+    REPEAT_LABEL=Off
+  elif [[ "$status_output" == *"single: off"* ]]; then
+    repeat_state=on
+    REPEAT_LABEL=On
+  else
+    repeat_state=single
+    REPEAT_LABEL=Single
+  fi
+  REPEAT_OPT=$'\U000f0456 Repeat: '"$REPEAT_LABEL"
+  CONSUME_OPT=$'\U000f10d8 Consume: '"$(onoff consume)"
+
+  current_volume=$(volume_percent)
+  if [[ -n "$current_volume" && "$current_volume" -gt 0 ]]; then
+    MUTE_OPT=$'\uf026 Mute'
+  else
+    MUTE_OPT=$'\uf028 Unmute'
+  fi
+}
+
+refresh_state
 
 # ---------- Acciones no interactivas ----------
 case "${1:-}" in
@@ -319,83 +328,90 @@ status)
   ;;
 esac
 
-# ---------- Menú principal ----------
-if [[ "$(playlist_len)" -eq 0 ]]; then
-  show_sources
-  exit 0
-fi
+# ---------- Menú principal (se repite hasta Escape) ----------
+while true; do
+  refresh_state
 
-selection=$(printf '%s\n' \
-  "$TOGGLE" "$NEXT" "$PREV" "$STOP" "$LIST" \
-  "Seek -10s" "Seek +10s" \
-  "$REPEAT_OPT" "$RANDOM_OPT" "$CONSUME_OPT" \
-  "Volume -5%" "Volume +5%" "$MUTE_OPT" \
-  "Volume 25%" "Volume 50%" "Volume 75%" "Volume 100%" \
-  "$OPT_PLAYLISTS" "$OPT_ALBUMS" "$OPT_ARTISTS" "$OPT_ALL_SONGS" |
-  menu "Select: " "$current_track" 0)
-
-case "$selection" in
-"$TOGGLE") toggle_playback ;;
-"$NEXT")
-  mpc next >/dev/null
-  notify_track "Playing"
-  ;;
-"$PREV")
-  mpc prev >/dev/null
-  notify_track "Playing"
-  ;;
-"$STOP")
-  mpc stop >/dev/null && mpc clear >/dev/null
-  notification "Stopped" "Queue cleared" media-playback-stop
-  ;;
-"$LIST") show_queue ;;
-"Seek -10s")
-  mpc seek -00:00:10 >/dev/null
-  notification "Seek" "-10s" media-seek-backward
-  ;;
-"Seek +10s")
-  mpc seek +00:00:10 >/dev/null
-  notification "Seek" "+10s" media-seek-forward
-  ;;
-"$RANDOM_OPT")
-  mpc random >/dev/null
-  notification "Random" "$(mpc_flag random)" media-playlist-shuffle
-  ;;
-"$REPEAT_OPT")
-  case "$repeat_state" in
-  off) mpc single off >/dev/null && mpc repeat on >/dev/null ;;
-  on) mpc single on >/dev/null ;;
-  single) mpc single off >/dev/null && mpc repeat off >/dev/null ;;
-  esac
-  notification "Repeat" "$(repeat_label)" media-playlist-repeat
-  ;;
-"$CONSUME_OPT")
-  mpc consume >/dev/null
-  notification "Consume" "$(mpc_flag consume)" media-playlist-consume
-  ;;
-"$MUTE_OPT")
-  if [[ -n "$current_volume" && "$current_volume" -gt 0 ]]; then
-    mkdir -p "${MUTE_STATE%/*}"
-    printf '%s' "$current_volume" >"$MUTE_STATE"
-    mpc volume 0 >/dev/null
-    notification "Muted" "Volume 0%" audio-volume-muted
-  else
-    saved=""
-    [[ -f "$MUTE_STATE" ]] && saved=$(<"$MUTE_STATE")
-    [[ "$saved" =~ ^[0-9]+$ ]] || saved=50
-    mpc volume "$saved" >/dev/null
-    rm -f "$MUTE_STATE"
-    notification "Volume" "${saved}%" audio-volume-high
+  if [[ "$(playlist_len)" -eq 0 ]]; then
+    show_sources
+    continue
   fi
-  ;;
-"$OPT_PLAYLISTS") show_playlists ;;
-"$OPT_ALBUMS") show_albums ;;
-"$OPT_ARTISTS") show_artists ;;
-"$OPT_ALL_SONGS") show_all_songs ;;
-Volume\ *)
-  vol="${selection#Volume }"
-  mpc volume "${vol%\%}" >/dev/null
-  new_volume=$(volume_percent)
-  notification "Volume" "${new_volume:+${new_volume}%}" audio-volume-high
-  ;;
-esac
+
+  selection=$(printf '%s\n' \
+    "$TOGGLE" "$NEXT" "$PREV" "$STOP" "$LIST" \
+    "Seek -10s" "Seek +10s" \
+    "$REPEAT_OPT" "$RANDOM_OPT" "$CONSUME_OPT" \
+    "Volume -5%" "Volume +5%" "$MUTE_OPT" \
+    "Volume 25%" "Volume 50%" "Volume 75%" "Volume 100%" \
+    "$OPT_PLAYLISTS" "$OPT_ALBUMS" "$OPT_ARTISTS" "$OPT_ALL_SONGS" |
+    menu "Select: " "$current_track" 0)
+
+  # Escape / cancelar en el menú principal: salir
+  [[ -z "$selection" ]] && exit 0
+
+  case "$selection" in
+  "$TOGGLE") toggle_playback ;;
+  "$NEXT")
+    mpc next >/dev/null
+    notify_track "Playing"
+    ;;
+  "$PREV")
+    mpc prev >/dev/null
+    notify_track "Playing"
+    ;;
+  "$STOP")
+    mpc stop >/dev/null && mpc clear >/dev/null
+    notification "Stopped" "Queue cleared" media-playback-stop
+    ;;
+  "$LIST") show_queue ;;
+  "Seek -10s")
+    mpc seek -00:00:10 >/dev/null
+    notification "Seek" "-10s" media-seek-backward
+    ;;
+  "Seek +10s")
+    mpc seek +00:00:10 >/dev/null
+    notification "Seek" "+10s" media-seek-forward
+    ;;
+  "$RANDOM_OPT")
+    mpc random >/dev/null
+    notification "Random" "$(mpc_flag random)" media-playlist-shuffle
+    ;;
+  "$REPEAT_OPT")
+    case "$repeat_state" in
+    off) mpc single off >/dev/null && mpc repeat on >/dev/null ;;
+    on) mpc single on >/dev/null ;;
+    single) mpc single off >/dev/null && mpc repeat off >/dev/null ;;
+    esac
+    notification "Repeat" "$(repeat_label)" media-playlist-repeat
+    ;;
+  "$CONSUME_OPT")
+    mpc consume >/dev/null
+    notification "Consume" "$(mpc_flag consume)" media-playlist-consume
+    ;;
+  "$MUTE_OPT")
+    if [[ -n "$current_volume" && "$current_volume" -gt 0 ]]; then
+      mkdir -p "${MUTE_STATE%/*}"
+      printf '%s' "$current_volume" >"$MUTE_STATE"
+      mpc volume 0 >/dev/null
+      notification "Muted" "Volume 0%" audio-volume-muted
+    else
+      saved=""
+      [[ -f "$MUTE_STATE" ]] && saved=$(<"$MUTE_STATE")
+      [[ "$saved" =~ ^[0-9]+$ ]] || saved=50
+      mpc volume "$saved" >/dev/null
+      rm -f "$MUTE_STATE"
+      notification "Volume" "${saved}%" audio-volume-high
+    fi
+    ;;
+  "$OPT_PLAYLISTS") show_playlists ;;
+  "$OPT_ALBUMS") show_albums ;;
+  "$OPT_ARTISTS") show_artists ;;
+  "$OPT_ALL_SONGS") show_all_songs ;;
+  Volume\ *)
+    vol="${selection#Volume }"
+    mpc volume "${vol%\%}" >/dev/null
+    new_volume=$(volume_percent)
+    notification "Volume" "${new_volume:+${new_volume}%}" audio-volume-high
+    ;;
+  esac
+done
