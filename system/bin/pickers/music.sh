@@ -165,16 +165,37 @@ show_playlists() {
 
 show_queue() {
   local pos list sel
+  local shuffle_opt="[Shuffle Queue]"
+  local remove_opt="[Remove Current Track]"
+  local clear_opt="[Clear Queue]"
   pos=$(mpc current -f '%position%')
-  list=$(mpc playlist -f '[%artist% - ]%title%' |
-    awk -v cur="$pos" '{ printf "%s [%d] %s\n", (NR == cur ? ">" : " "), NR, $0 }')
-  if [[ -z "$list" ]]; then
-    notification "Queue" "Queue is empty"
+  list=$({
+    printf '%s\n' "$shuffle_opt" "$remove_opt" "$clear_opt"
+    mpc playlist -f '[%artist% - ]%title%' |
+      awk -v cur="$pos" '{ printf "%s [%d] %s\n", (NR == cur ? ">" : " "), NR, $0 }'
+  } | menu "Queue: " "$current_track")
+  [[ -z "$list" ]] && return 0
+  case "$list" in
+  "$shuffle_opt")
+    mpc shuffle >/dev/null
+    notification "Queue" "Shuffled" media-playlist-shuffle
     return 0
-  fi
-  sel=$(printf '%s\n' "$list" | menu "Queue: " "$current_track")
-  [[ -z "$sel" ]] && return 0
-  sel="${sel#*[}"
+    ;;
+  "$remove_opt")
+    if [[ "$pos" =~ ^[0-9]+$ ]]; then
+      mpc del "$pos" >/dev/null
+      notification "Queue" "Removed current track" media-playlist-remove
+    fi
+    return 0
+    ;;
+  "$clear_opt")
+    mpc stop >/dev/null 2>&1 || true
+    mpc clear >/dev/null
+    notification "Stopped" "Queue cleared" media-playback-stop
+    return 0
+    ;;
+  esac
+  sel="${list#*[}"
   sel="${sel%%]*}"
   if [[ "$sel" =~ ^[0-9]+$ ]]; then
     mpc play "$sel" >/dev/null && notify_track "Playing"
