@@ -17,7 +17,7 @@ abbr yayf "yay -Slq | fzf --multi --preview 'yay -Sii {1}' --preview-window=down
 # Print en blanco y negro una vez
 abbr printbn "lp -d ENVY_4500 -o sides=two-sided-long-edge -o ColorModel=Gray"
 
-abbr a "z"
+abbr a "zi"
 
 abbr py "python3"
 
@@ -26,6 +26,9 @@ abbr mg "media-grabber"
 abbr mount-user "sudo mount -o uid=$(id -u),gid=$(id -g),umask=000"
 
 abbr matlab "sudo systemctl start docker && distrobox enter  matlab -- clear && ~/.local/MATLAB/R2025b/bin/matlab -nodesktop"
+abbr yayi "~/dotfiles/install/install.sh --pkg-add --section=misc"
+abbr yayr "~/dotfiles/install/install.sh --pkg-del"
+
 abbr update-grub "sudo grub-mkconfig -o /boot/grub/grub.cfg"
 
 

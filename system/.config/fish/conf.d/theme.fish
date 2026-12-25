@@ -1,4 +1,4 @@
-set -g fish_color_match --reverse --underline
+set --global fish_color_match --reverse --underline
 set --global fish_color_autosuggestion brblack
 set --global fish_color_cancel -r
 set --global fish_color_command normal

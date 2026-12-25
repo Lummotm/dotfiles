@@ -4,6 +4,3 @@ if type -q eza
     alias ls "eza $EZA_DEFAULT_OPTS"
 end
 
-
-abbr yayi "~/dotfiles/install/install.sh --pkg-add --section=misc"
-abbr yayr "~/dotfiles/install/install.sh --pkg-del"
