@@ -22,13 +22,15 @@ trap 'rc=$?; log_debug "EXIT pid=$$ rc=$rc choice=${choice:-<unset>}"; exit "$rc
 pick_color() { yad --color --title="Selector" | wl-copy; }
 
 # Orden de la lista y comando asociado a cada opcion
-ORDER=(Audio Network Monitor Brightness Backup Killer Mount "Color Picker" Icons Notes Documents Themes)
+ORDER=(Audio Network Monitor Brightness Bluetooth Backup Music Killer Mount "Color Picker" Icons Notes Documents Themes)
 declare -A ACTIONS=(
   [Audio]="$P/audio.sh"
   [Network]="$P/ronema/network.sh"
   [Monitor]="$P/monitors.sh"
   [Brightness]="$P/brightness.sh"
+  [Bluetooth]="$P/bluetooth.sh"
   [Killer]="$P/process-killer.sh"
+  [Music]="$P/music.sh"
   [Mount]="$P/mount.sh"
   ["Color Picker"]=pick_color
   [Icons]="$P/nerd-icons.sh"
