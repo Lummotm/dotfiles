@@ -299,7 +299,7 @@ show_sources() {
 MUTE_STATE="${XDG_RUNTIME_DIR:-/tmp}/pickers-music-mute-$(id -u)"
 volume_percent() { mpc volume | grep -o '[0-9]\+' | head -n1; }
 
-onoff() { [[ "$status_output" == *"$1: on"* ]] && echo On || echo Off; }
+onoff() { [[ "$status_output" == *"$1: on"* ]] && echo "[on] off" || echo "[off] on"; }
 
 # Recarga el estado de MPD (se llama antes de cada menú para reflejar cambios)
 refresh_state() {
@@ -328,22 +328,22 @@ refresh_state() {
   # Repeat cicla: Off -> On -> Single (repeat + single) -> Off
   if [[ "$status_output" != *"repeat: on"* ]]; then
     repeat_state=off
-    REPEAT_LABEL=Off
+    REPEAT_LABEL="[off] on single"
   elif [[ "$status_output" == *"single: off"* ]]; then
     repeat_state=on
-    REPEAT_LABEL=On
+    REPEAT_LABEL="off [on] single"
   else
     repeat_state=single
-    REPEAT_LABEL=Single
+    REPEAT_LABEL="off on [single]"
   fi
   REPEAT_OPT=$'\U000f0456 Repeat: '"$REPEAT_LABEL"
   CONSUME_OPT=$'\U000f10d8 Consume: '"$(onoff consume)"
 
   current_volume=$(volume_percent)
   if [[ -n "$current_volume" && "$current_volume" -gt 0 ]]; then
-    MUTE_OPT=$'\uf026 Mute'
+    MUTE_OPT=$'\uf026 Mute: [off] on'
   else
-    MUTE_OPT=$'\uf028 Unmute'
+    MUTE_OPT=$'\uf028 Mute: [on] off'
   fi
 }
 

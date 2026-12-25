@@ -205,9 +205,9 @@ function rofi_menu() {
   fi
 
   if nmcli -t -f NAME connection show --active | grep -qFx "$HOTSPOT_CON_NAME"; then
-    HOTSPOT_LABEL="${SELECTION_PREFIX}${SELECTION_HOTSPOT} [ON]"
+    HOTSPOT_LABEL="${SELECTION_PREFIX}${SELECTION_HOTSPOT}: [on] off"
   else
-    HOTSPOT_LABEL="${SELECTION_PREFIX}${SELECTION_HOTSPOT} [OFF]"
+    HOTSPOT_LABEL="${SELECTION_PREFIX}${SELECTION_HOTSPOT}: [off] on"
   fi
   OPTIONS="${OPTIONS}${HOTSPOT_LABEL}\n"
 
@@ -515,8 +515,8 @@ function selection_action() {
   "${SELECTION_PREFIX}${SELECTION_QRCODE}") gen_qrcode ;;
   "${SELECTION_PREFIX}${SELECTION_MORE_OPTIONS}") more_options ;;
   "${SELECTION_PREFIX}${SELECTION_OPEN_EDITOR}") nm-connection-editor ;;
-  "${SELECTION_PREFIX}${SELECTION_HOTSPOT} [ON]") deactivate_hotspot ;;
-  "${SELECTION_PREFIX}${SELECTION_HOTSPOT} [OFF]") activate_hotspot ;;
+  "${SELECTION_PREFIX}${SELECTION_HOTSPOT}: [on] off") deactivate_hotspot ;;
+  "${SELECTION_PREFIX}${SELECTION_HOTSPOT}: [off] on") activate_hotspot ;;
   "${SELECTION_PREFIX}${SELECTION_HOTSPOT_CREATE}") create_hotspot ;;
   *)
     [[ -n "$SELECTION" ]] && [[ "$WIFI_LIST" =~ .*"$SELECTION".* ]] && {

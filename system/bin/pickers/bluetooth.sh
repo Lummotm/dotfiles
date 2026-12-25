@@ -50,10 +50,10 @@ toggle_power() {
 
 scan_on() {
   if bluetoothctl show | grep -q "Discovering: yes"; then
-    echo "Scan: on"
+    echo "Scan: [on] off"
     return 0
   else
-    echo "Scan: off"
+    echo "Scan: [off] on"
     return 1
   fi
 }
@@ -73,10 +73,10 @@ toggle_scan() {
 
 pairable_on() {
   if bluetoothctl show | grep -q "Pairable: yes"; then
-    echo "Pairable: on"
+    echo "Pairable: [on] off"
     return 0
   else
-    echo "Pairable: off"
+    echo "Pairable: [off] on"
     return 1
   fi
 }
@@ -93,10 +93,10 @@ toggle_pairable() {
 
 discoverable_on() {
   if bluetoothctl show | grep -q "Discoverable: yes"; then
-    echo "Discoverable: on"
+    echo "Discoverable: [on] off"
     return 0
   else
-    echo "Discoverable: off"
+    echo "Discoverable: [off] on"
     return 1
   fi
 }
@@ -141,10 +141,10 @@ toggle_connection() {
 device_paired() {
   device_info=$(bluetoothctl info "$1")
   if echo "$device_info" | grep -q "Paired: yes"; then
-    echo "Paired: yes"
+    echo "Paired: [yes] no"
     return 0
   else
-    echo "Paired: no"
+    echo "Paired: [no] yes"
     return 1
   fi
 }
@@ -162,10 +162,10 @@ toggle_paired() {
 device_trusted() {
   device_info=$(bluetoothctl info "$1")
   if echo "$device_info" | grep -q "Trusted: yes"; then
-    echo "Trusted: yes"
+    echo "Trusted: [yes] no"
     return 0
   else
-    echo "Trusted: no"
+    echo "Trusted: [no] yes"
     return 1
   fi
 }
@@ -218,9 +218,9 @@ device_menu() {
   mac=$(echo "$device" | cut -d ' ' -f 2)
 
   if device_connected "$mac"; then
-    connected="Connected: yes"
+    connected="Connected: [yes] no"
   else
-    connected="Connected: no"
+    connected="Connected: [no] yes"
   fi
   paired=$(device_paired "$mac")
   trusted=$(device_trusted "$mac")
@@ -249,7 +249,7 @@ device_menu() {
 
 show_menu() {
   if power_on; then
-    power="Power: on"
+    power="Power: [on] off"
 
     devices=$(bluetoothctl devices | grep Device | cut -d ' ' -f 3-)
 
@@ -259,7 +259,7 @@ show_menu() {
 
     options="$devices\n$divider\n$power\n$scan\n$pairable\n$discoverable\nExit"
   else
-    power="Power: off"
+    power="Power: [off] on"
     options="$power\nExit"
   fi
 
