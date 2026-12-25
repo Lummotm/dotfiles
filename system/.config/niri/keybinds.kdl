@@ -33,6 +33,11 @@ binds {
   Super+F hotkey-overlay-title="Application launcher (Noctalia)" { 
     spawn "noctalia" "msg" "panel-toggle" "launcher" "."; 
   }
+  Super+Space hotkey-overlay-title="Picker launcher (Noctalia)" { 
+    spawn "noctalia" "msg" "panel-toggle" "launcher" ".pk"; 
+  }
+
+
   Super+Shift+C hotkey-overlay-title="Clipboard history (Noctalia)" { 
     spawn "noctalia" "msg" "panel-toggle" "clipboard"; 
   }
