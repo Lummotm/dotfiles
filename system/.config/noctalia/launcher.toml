@@ -1,15 +1,17 @@
 [shell.launcher]
 app_grid = false
-auto_paste = "auto"
-categories = true
+auto_paste = "false"
 compact = false
 fetch_exchange_rates = true
+layout = "simple"
 pinned = []
 provider_prefix = "."
 show_app_actions = false
 show_app_origin_indicator = true
 show_icons = true
 sort_by_usage = true
+search_position = "bottom"
+default_view = "recent"
 
 [shell.launcher.dmenu]
 
@@ -63,3 +65,12 @@ glyph = "apps"
 global = false
 command = "/home/davidn/bin/pickers/center-noctalia.sh --list"
 exec = "env PICKER_ENGINE=noctalia /home/davidn/bin/pickers/center-noctalia.sh '{selection}'"
+
+
+[shell.launcher.providers.calculator]
+prefix = "calc"
+global = false
+
+[shell.launcher.providers.wallpaper]
+prefix = ""
+global = false

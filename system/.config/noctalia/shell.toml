@@ -3,6 +3,7 @@ avatar_path = "/home/davidn/Pictures/Beibis/IMG-20260622-WA0001.jpg"
 font_family = "JetBrainsMono Nerd Font Propo"
 niri_overview_type_to_launch_enabled = true
 settings_window_translucent = true
+clipboard_auto_paste            = "off"
 
     [shell.greeter_sync]
     auto_sync = true
