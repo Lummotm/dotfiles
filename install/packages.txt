@@ -236,3 +236,5 @@ supergfxctl
 [misc]
 opencode
 picard
+luciole
+jbig2enc
