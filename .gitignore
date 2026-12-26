@@ -1,27 +1,26 @@
 # Archivos generados por Fisher
-common/.config/fish/fish_variables
-common/.config/fish/completions/fisher.fish
+system/.config/fish/fish_variables
+system/.config/fish/completions/fisher.fish
 
 # Configs generadas o no necesarias
-common/.config/Thunar/
+system/.config/Thunar/
 
 # Archivos generados por MPD
-common/.config/mpd/pid
-common/.config/mpd/database
-common/.config/mpd/state
-common/.config/mpd/sticker.sql
-common/.config/mpd/tag_cache
-common/.config/keepassxc
-common/.config/btop/btop.conf
-common/.local/share/fonts/.uuid
-common/.config/mpd/database
-common/.config/nvim/.mason_tools_installed
-common/.local/share/zoxide/db.zo
+system/.config/mpd/pid
+system/.config/mpd/database
+system/.config/mpd/state
+system/.config/mpd/sticker.sql
+system/.config/mpd/tag_cache
+system/.config/keepassxc
+system/.config/btop/btop.conf
+system/.local/share/fonts/.uuid
+system/.config/nvim/.mason_tools_installed
+system/.local/share/zoxide/db.zo
 
 # Nvim tools
-common/.config/nvim/.mason_tools_installed
-/common/.config/yazi/package.toml
-/common/.config/yazi/plugins
-common/bin/pylib/__pycache__
-common/bin/pylib/**/__pycache__
+/system/.config/nvim/.mason_tools_installed
+/system/.config/yazi/package.toml
+/system/.config/yazi/plugins
+system/bin/pylib/__pycache__
+system/bin/pylib/**/__pycache__
 /system/.config/mpd/pid

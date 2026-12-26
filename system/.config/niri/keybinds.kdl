@@ -1,6 +1,6 @@
 // KEYBINDS
 binds {
-  Super+P { spawn-sh "PICKER_ENGINE=rofi ~/.config/niri/bin/show_binds ~/dotfiles/common/.config/niri/keybinds.kdl"; }
+  Super+P { spawn-sh "PICKER_ENGINE=rofi ~/.config/niri/bin/show_binds ~/dotfiles/system/.config/niri/keybinds.kdl"; }
   Super+Alt+P hotkey-overlay-title="Power on/off monitors" { spawn-sh "~/bin/sys/monitor-toggle.sh"; }
   Super+Tab { toggle-overview; }
   Alt+Tab { spawn-sh "noctalia msg window-switcher hold"; }

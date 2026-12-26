@@ -31,11 +31,7 @@ notify() {
 optimizar_si_es_obsidian() {
   local dir="$1"
   if [[ "$dir" == *"Obsidian"* ]]; then
-    local pylib="$HOME/dotfiles/common/bin/pylib"
-    PYTHONPATH="$pylib:$PYTHONPATH" python3 -c "
-import image_optimizer; import todos;
-image_optimizer.run_optimizer('$dir'); todos.run_update('$dir')
-" >/dev/null 2>&1 || true
+    python3 "$HOME/bin/pickers/dependencies/image_compresion.py" >/dev/null 2>&1 || true
   fi
 }
 

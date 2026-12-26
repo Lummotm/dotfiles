@@ -6,7 +6,7 @@ FLAG="/tmp/touchpad-disabled"
 touchpad_toggle() {
     case "$WM_FLAG" in
     "niri")
-        local CONFIG_FILE="$HOME/dotfiles/common/.config/niri/config.kdl"
+        local CONFIG_FILE="$HOME/dotfiles/system/.config/niri/config.kdl"
         local PYTHON_SCRIPT="$HOME/.config/niri/bin/niri_prop_toggle.py"
         STATUS=$(python3 "$PYTHON_SCRIPT" "$CONFIG_FILE" "touchpad" "off")
         if [[ "$STATUS" == "ON" ]]; then

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 source "$HOME/bin/pickers/dependencies/core.sh"
 
-CONFIG_STR="$HOME/dotfiles/common/.config/niri/monitors.kdl"
+CONFIG_STR="$HOME/dotfiles/system/.config/niri/monitors.kdl"
 PY_TOGGLE="$HOME/.config/niri/bin/niri_prop_toggle.py"
 
 INTERNAL="eDP-1"

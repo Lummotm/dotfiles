@@ -94,7 +94,7 @@ case "$CHOICE" in
   ;;
 "$OPT_MOUNT") "$PICKERS_DIR/mount.sh" ;;
 "$OPT_HOTKEYS")
-  "$HOME/.config/niri/bin/show_binds" "$HOME/dotfiles/common/.config/niri/keybinds.kdl"
+  "$HOME/.config/niri/bin/show_binds" "$HOME/dotfiles/system/.config/niri/keybinds.kdl"
   ;;
 "$OPT_MUSIC") "$PICKERS_DIR/music" ;;
 "$OPT_NOTES") "$PICKERS_DIR/notes.sh" ;;
