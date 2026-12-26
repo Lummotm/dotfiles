@@ -67,7 +67,14 @@ STOW_REAL_DIRS=(
   ".local/share/icons"
   ".local/share/fonts"
   ".local/share/zoxide"
+  ".config/systemd/user"
   ".local/bin"
+)
+
+# Timers de usuario que se habilitan con setup_user_timers
+USER_TIMERS=(
+  restic-auto.timer
+  wallpaper-cycle.timer
 )
 
 # ---------------------------------------------------------------------------
@@ -720,6 +727,33 @@ setup_noctalia_systemd_service() {
   systemctl --user daemon-reload
   systemctl --user enable noctalia.service ||
     warning_log "No se pudo habilitar noctalia.service en el gestor systemd de usuario."
+}
+
+setup_user_timers() {
+  log "Activando timers de usuario..."
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    for timer in "${USER_TIMERS[@]}"; do
+      log "DRY RUN: systemctl --user enable $timer"
+    done
+    return 0
+  fi
+
+  systemctl --user daemon-reload ||
+    warning_log "No se pudo recargar systemd de usuario"
+
+  for timer in "${USER_TIMERS[@]}"; do
+    systemctl --user enable "$timer" 2>/dev/null ||
+      warning_log "No se pudo habilitar $timer"
+  done
+
+  # Si ya hay sesión gráfica activa, arrancarlos también ahora
+  if systemctl --user is-active --quiet graphical-session.target; then
+    for timer in "${USER_TIMERS[@]}"; do
+      systemctl --user start "$timer" 2>/dev/null ||
+        warning_log "No se pudo iniciar $timer"
+    done
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -1394,26 +1428,8 @@ setup_login_greeter() {
 }
 
 # ---------------------------------------------------------------------------
-# Extras: bgselector y GRUB
+# Extras: GRUB
 # ---------------------------------------------------------------------------
-setup_bgselector() {
-  log "Instalando bgselector..."
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Clonando e instalando bgselector desde GitHub"
-    return 0
-  fi
-
-  local dir
-  dir=$(mktemp -d) || return 1
-  if git clone https://github.com/Lummotm/bgselector.git "$dir/bgselector"; then
-    (cd "$dir/bgselector" && make install) || error_log "No se pudo instalar bgselector"
-  else
-    error_log "No se pudo clonar bgselector"
-  fi
-  rm -rf "$dir"
-}
-
 setup_grub() {
   log "Instalando tema de GRUB (fuente ${GRUB_FONT_SIZE}pt)..."
 
@@ -1477,7 +1493,7 @@ Sesión y sistema
   --sudoers                  Reglas personalizadas de sudoers
   --dns                      Reglas de DNS personalizadas
   --printers                 Habilita CUPS
-  --bgselector               Instala bgselector
+  --timers                   Activa los timers de usuario (backup y fondos)
   --grub                     Instala el tema de GRUB
 
 Portátil
@@ -1545,12 +1561,12 @@ full_install() {
   setup_audio
   setup_mpd_service
   setup_keyd_service
-  setup_bgselector
   setup_printers
   setup_fish_shell
   service_install bluetooth
   setup_bluetooth_recover
   setup_crucial_disk_fstab
+  setup_user_timers
   setup_grub
 
   if [[ "$machine_type" == "laptop" ]]; then
@@ -1648,8 +1664,8 @@ while [[ $# -gt 0 ]]; do
     [[ " ${ACTIONS[*]} " == *" --login "* ]] || ACTIONS+=("--login")
     ;;
   --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --resources | \
-    --audio | --gpu | --bluetooth | --sudoers | --bgselector | --hotspot | --printers | \
-    --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd)
+    --audio | --gpu | --bluetooth | --sudoers | --hotspot | --printers | \
+    --timers | --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd)
     ACTIONS+=("$1")
     ;;
   --pkg-del)
@@ -1717,9 +1733,6 @@ for action in "${ACTIONS[@]}"; do
     ask_machine_type
     setup_sudoers
     ;;
-  --bgselector)
-    setup_bgselector
-    ;;
   --hotspot)
     setup_hotspot_network
     ;;
@@ -1728,6 +1741,9 @@ for action in "${ACTIONS[@]}"; do
     ;;
   --grub)
     setup_grub
+    ;;
+  --timers)
+    setup_user_timers
     ;;
   --dns)
     setup_custom_dns
@@ -1744,6 +1760,7 @@ for action in "${ACTIONS[@]}"; do
     setup_fish_shell
     service_install bluetooth
     setup_crucial_disk_fstab
+    setup_user_timers
     ;;
   --services-laptop)
     machine_type="laptop"
@@ -1758,6 +1775,7 @@ for action in "${ACTIONS[@]}"; do
     setup_time_sync
     setup_autocpufreq
     setup_crucial_disk_fstab
+    setup_user_timers
     setup_hotspot_network
     setup_toggle_gpu
     ;;

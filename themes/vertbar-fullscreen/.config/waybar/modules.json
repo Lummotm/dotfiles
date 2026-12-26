@@ -49,7 +49,7 @@
     "custom/wallpaper": {
         "format": "",
         "tooltip": false,
-        "on-click": "$HOME/bin/pickers/bgselector-wrapper"
+        "on-click": "noctalia msg panel-toggle wallpaper"
     },
     "custom/launcher": {
         "format": "󰣇",

@@ -67,10 +67,9 @@ case "$CHOICE" in
 "$OPT_BRIGHTNESS") "$ROFI_DIR/rofi-brightness.sh" ;;
 "$OPT_WALL")
     if [[ "$MODE" == "ALTERNATIVE_MODE" ]]; then
-        "$HOME/bin/ui/wallpaper-randomizer.sh"
+        "$HOME/bin/ui/wallpaper-randomizer.sh" --favoritos
     else
-        # "$ROFI_DIR/wallpaper-selector/rofi-wallpaper.sh"
-        "$ROFI_DIR/bgselector/rofi-bg.sh"
+        "$HOME/bin/ui/wallpaper-randomizer.sh"
     fi
     ;;
 "$OPT_THEME") "$ROFI_DIR/rofi-theme-selector.sh" ;;

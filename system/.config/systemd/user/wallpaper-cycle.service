@@ -1,0 +1,9 @@
+[Unit]
+Description=Aplicar un wallpaper aleatorio de favoritos
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=oneshot
+ExecStart=%h/bin/ui/wallpaper-fav.sh random

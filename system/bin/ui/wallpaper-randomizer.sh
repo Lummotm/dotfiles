@@ -1,73 +1,120 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-WALL_BASE="$1"
-DEFAULT_DIR="$WALL_BASE"
-SCORE_FILE="$HOME/Pictures/Wallpapers/scores.txt"
-MIN_SCORE=2
+WALLPAPERS_DIR="$HOME/Pictures/Wallpapers"
+FAVORITES_FILE="${WALLPAPER_FAVORITES_FILE:-${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-favoritos.txt}"
+HANDLER="${WALLPAPER_HANDLER:-$HOME/bin/ui/wallpaper-handler.sh}"
 
-MODE="dir"
-TARGET_DIR="$DEFAULT_DIR"
+usage() {
+  cat <<'EOF'
+Uso:
+  wallpaper-randomizer.sh [directorio]   Elige un fondo aleatorio del directorio
+                                         (por defecto ~/Pictures/Wallpapers)
+  wallpaper-randomizer.sh --favoritos    Elige un fondo aleatorio de la lista de favoritos
+  wallpaper-randomizer.sh -f             Igual que --favoritos
+EOF
+}
 
-if [[ "${2:-}" == "--score" ]]; then
-  if [[ ! -f "$SCORE_FILE" ]]; then
-    echo "Error: No existe el archivo de puntuaciones en $SCORE_FILE"
-    exit 1
-  fi
-  MODE="score"
-elif [[ -n "${1:-}" ]]; then
-  if [[ ! -d "$1" ]]; then
-    echo "Error: '$1' no es un directorio válido."
-    exit 1
-  fi
-  TARGET_DIR="$1"
-fi
-
-RANDOM_WALLPAPER=""
-
-if [[ "$MODE" == "score" ]]; then
-  # Intenta filtrar primero por los que superan o igualan el MIN_SCORE
-  SELECTED_NAME=$(awk -F= -v min="$MIN_SCORE" '$2 >= min { for(i=0; i<$2; i++) print $1 }' "$SCORE_FILE" | shuf -n 1)
-
-  # Si no encuentra ninguno, usa la lista completa (cualquiera con score)
-  if [[ -z "$SELECTED_NAME" ]]; then
-    SELECTED_NAME=$(awk -F= '{ for(i=0; i<$2; i++) print $1 }' "$SCORE_FILE" | shuf -n 1)
-  fi
-
-  if [[ -z "$SELECTED_NAME" ]]; then
-    echo "Error: El archivo de puntuaciones está vacío."
+pick_from_favorites() {
+  if [[ ! -f "$FAVORITES_FILE" ]]; then
+    echo "Error: No existe la lista de favoritos en $FAVORITES_FILE." >&2
+    echo "Añade fondos con: $HOME/bin/ui/wallpaper-fav.sh add <ruta>" >&2
     exit 1
   fi
 
-  # SELECTED_NAME es ahora un stem sin extensión; busca cualquier extensión de imagen
-  RANDOM_WALLPAPER=$(find "$WALL_BASE" -type f \( -iname "$SELECTED_NAME.jpg" -o -iname "$SELECTED_NAME.jpeg" -o -iname "$SELECTED_NAME.png" -o -iname "$SELECTED_NAME.webp" -o -iname "$SELECTED_NAME.gif" \) | head -1)
-else
-  mapfile -t DIRS < <(find "$TARGET_DIR" -type d)
-  CLEAN_DIRS=()
+  local -a favorites=()
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "$line" ]] && continue
+    if [[ -f "$line" ]]; then
+      favorites+=("$line")
+    fi
+  done <"$FAVORITES_FILE"
 
-  for dir in "${DIRS[@]}"; do
-    if [[ "${dir,,}" =~ "phone" ]] || [[ "${dir,,}" =~ "zip" ]]; then
+  if [[ ${#favorites[@]} -eq 0 ]]; then
+    echo "Error: No hay fondos favoritos existentes en $FAVORITES_FILE." >&2
+    exit 1
+  fi
+
+  printf '%s\n' "${favorites[@]}" | shuf -n 1
+}
+
+pick_from_directory() {
+  local target_dir="$1"
+
+  if [[ ! -d "$target_dir" ]]; then
+    echo "Error: '$target_dir' no es un directorio válido." >&2
+    exit 1
+  fi
+
+  local -a clean_dirs=()
+  local dir lower
+  while IFS= read -r dir; do
+    lower="${dir,,}"
+    if [[ "$lower" == *phone* ]] || [[ "$lower" == *zip* ]]; then
       continue
     fi
-    CLEAN_DIRS+=("$dir")
+    clean_dirs+=("$dir")
+  done < <(find "$target_dir" -type d)
+
+  local -a files=()
+  local file
+  for dir in "${clean_dirs[@]}"; do
+    while IFS= read -r file; do
+      files+=("$file")
+    done < <(find "$dir" -maxdepth 1 -type f \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" -o -iname "*.gif" \))
   done
 
-  FILES=()
-  for dir in "${CLEAN_DIRS[@]}"; do
-    mapfile -t TMP < <(find "$dir" -maxdepth 1 -type f \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" -o -iname "*.gif" \))
-    FILES+=("${TMP[@]}")
-  done
-
-  if [[ ${#FILES[@]} -eq 0 ]]; then
-    echo "Error: No se encontraron imágenes."
+  if [[ ${#files[@]} -eq 0 ]]; then
+    echo "Error: No se encontraron imágenes en '$target_dir'." >&2
     exit 1
   fi
 
-  RANDOM_WALLPAPER=$(printf "%s\n" "${FILES[@]}" | shuf -n 1)
-fi
+  printf '%s\n' "${files[@]}" | shuf -n 1
+}
 
-if [[ -n "$RANDOM_WALLPAPER" && -f "$RANDOM_WALLPAPER" ]]; then
-  "$HOME/bin/ui/wallpaper-handler.sh" "$RANDOM_WALLPAPER"
-else
-  echo "Error: No se pudo encontrar el wallpaper."
-  exit 1
-fi
+main() {
+  local mode="dir"
+  local target_dir="$WALLPAPERS_DIR"
+
+  case "${1:-}" in
+    "")
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    --favoritos | -f | favoritos)
+      mode="favoritos"
+      ;;
+    --score)
+      echo "Error: modo --score no soportado. Usa --favoritos o indica un directorio." >&2
+      exit 1
+      ;;
+    -*)
+      echo "Error: opción desconocida '$1'." >&2
+      usage >&2
+      exit 1
+      ;;
+    *)
+      target_dir="$1"
+      ;;
+  esac
+
+  local selected
+  if [[ "$mode" == "favoritos" ]]; then
+    selected="$(pick_from_favorites)"
+  else
+    selected="$(pick_from_directory "$target_dir")"
+  fi
+
+  if [[ -n "$selected" && -f "$selected" ]]; then
+    "$HANDLER" "$selected"
+  else
+    echo "Error: No se pudo encontrar el wallpaper." >&2
+    exit 1
+  fi
+}
+
+main "$@"

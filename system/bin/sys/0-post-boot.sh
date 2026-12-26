@@ -19,7 +19,6 @@ done
 
 # No arrancar polkit-gnome: Noctalia registra su propio agente Polkit.
 # Lanzar ambos provoca "An authentication agent already exists".
-# awww-daemon &
 # dunst &
 # sunsetr &
 # $HOME/bin/utils/start-talis.sh &
@@ -57,16 +56,7 @@ fi
   # Now its a standalone script, and automatically creates the desktop shortcuts
   "$HOME"/bin/utils/mount-crucial.sh
   "$HOME"/bin/utils/mount-canon.sh --mount-copy
-  "$HOME/bin/sys/autobackup-loop.sh"
 } &
-
-# Legacy from my wallpaper selector
-# {
-#   sleep 2
-#   # $HOME/bin/ui/wallpaper-randomizer.sh --score
-#   # "$HOME"/bin/pickers/bgselector/bgselector --cache
-#   # "$HOME"/.config/hypr/bin/gen-art.sh
-# } &
 
 {
   "$HOME"/bin/utils/parse-books-from-library.py

@@ -13,6 +13,9 @@ cp "$1" "$CURRENT_WALL"
 rm -f "$TMP_FILE_PATH" || true
 ffmpeg -i "$CURRENT_WALL" -frames:v 1 "$TMP_FILE_PATH" 2>/dev/null || true
 
-awww img "$CURRENT_WALL" --transition-type random --transition-step 60 --transition-fps 120 &>/dev/null &
-
-notify-send "Fondo aplicado" -i image-x-generic
+if command -v noctalia >/dev/null 2>&1 && noctalia msg wallpaper-set "$1" >/dev/null 2>&1; then
+  notify-send "Fondo aplicado" -i image-x-generic -t 1500 || true
+else
+  notify-send "No se pudo aplicar el fondo" -i dialog-error -t 3000 || true
+  exit 1
+fi

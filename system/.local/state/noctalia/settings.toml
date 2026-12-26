@@ -10,7 +10,7 @@ order = [ "default", "Vertical" ]
     background_opacity = 0.5999999865889549
     center = [ "workspaces" ]
     enabled = true
-    end = [ "group:g1", "notifications", "network", "bluetooth", "volume", "brightness", "battery", "session" ]
+    end = [ "group:g1", "bar_2", "notifications", "network", "bluetooth", "volume", "brightness", "battery", "session" ]
     font_weight = 700
     layer = "overlay"
     position = "left"
@@ -248,6 +248,9 @@ settings_window_translucent = true
     [shell.greeter_sync]
     auto_sync = false
 
+    [shell.launcher]
+    categories = false
+
     [shell.mpris]
     blacklist = [ "firefox" ]
 
@@ -300,19 +303,25 @@ wallpaper_scheme = "m3-tonal-spot"
     builtin_ids = [ "btop", "gtk3", "gtk4", "kcolorscheme", "kitty", "luciole", "niri", "qt" ]
     community_ids = [ "opencode", "zen-browser", "neovim" ]
 
-[wallpaper.default]
-path = "/home/davidn/Pictures/Wallpapers/Space/space_wallhaven-vpyekp.jpg"
+[wallpaper]
+directory = "/home/davidn/Pictures/Wallpapers"
 
-[wallpaper.last]
-path = "/home/davidn/Pictures/Wallpapers/Space/space_wallhaven-vpyekp.jpg"
+    [wallpaper.default]
+    path = "/home/davidn/Pictures/Wallpapers/wallhaven-r2okx1.png"
 
-[wallpaper.monitors.HDMI-A-1]
-path = "/home/davidn/Pictures/Wallpapers/Space/space_wallhaven-vpyekp.jpg"
+    [wallpaper.last]
+    path = "/home/davidn/Pictures/Wallpapers/wallhaven-r2okx1.png"
 
-[wallpaper.monitors.eDP-1]
-path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0369.JPG"
+    [wallpaper.monitors.HDMI-A-1]
+    path = "/home/davidn/Pictures/Wallpapers/wallhaven-r2okx1.png"
+
+    [wallpaper.monitors.eDP-1]
+    path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0369.JPG"
 
 [widget.bar]
+type = "noctalia/timer:bar"
+
+[widget.bar_2]
 type = "noctalia/timer:bar"
 
 [widget.cat]
