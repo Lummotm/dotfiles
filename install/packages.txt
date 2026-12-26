@@ -236,5 +236,5 @@ supergfxctl
 [misc]
 opencode
 picard
-luciole
+luciole # new file manager
 jbig2enc
