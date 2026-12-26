@@ -6,4 +6,4 @@ ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
 Type=oneshot
-ExecStart=%h/bin/ui/wallpaper-fav.sh random
+ExecStart=%h/bin/ui/wallpaper.sh random

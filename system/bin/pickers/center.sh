@@ -76,7 +76,7 @@ case "$CHOICE" in
 "$OPT_BRIGHTNESS") "$PICKERS_DIR/brightness.sh" ;;
 "$OPT_WALL")
   if [[ "$MODE" == "ALTERNATIVE_MODE" ]]; then
-    "$HOME/bin/ui/wallpaper-randomizer.sh" --favoritos
+    "$HOME/bin/ui/wallpaper.sh" random
   else
     noctalia msg panel-toggle wallpaper
   fi

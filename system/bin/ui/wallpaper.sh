@@ -2,21 +2,23 @@
 set -euo pipefail
 
 FAVORITES_FILE="${WALLPAPER_FAVORITES_FILE:-${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-favoritos.txt}"
-RANDOMIZER="$HOME/bin/ui/wallpaper-randomizer.sh"
+WALLPAPERS_DIR="${WALLPAPERS_DIR:-$HOME/Pictures/Wallpapers}"
 
 usage() {
   cat <<'EOF'
-Uso: wallpaper-fav.sh <comando> [ruta]
+Uso: wallpaper.sh <comando> [opción]
 
 Comandos:
-  add [ruta]     Añade un fondo a favoritos (sin ruta, añade el wallpaper actual)
-  rm [ruta]      Quita un fondo de favoritos (sin ruta, quita el wallpaper actual)
-  ls             Lista los favoritos
-  random         Aplica un fondo aleatorio de favoritos
-  clean          Elimina de la lista las rutas que ya no existen
-  help           Muestra esta ayuda
+  add [ruta]             Añade un fondo a favoritos (sin ruta, el actual)
+  rm [ruta]              Quita un fondo de favoritos (sin ruta, el actual)
+  ls                     Lista los favoritos
+  clean                  Elimina de la lista las rutas que ya no existen
+  random                 Aplica un favorito aleatorio
+  random --all           Aplica uno aleatorio de toda la biblioteca
+  random <directorio>    Aplica uno aleatorio de ese directorio
+  help                   Muestra esta ayuda
 
-La lista se guarda en ~/.cache/wallpaper-favoritos.txt
+La lista de favoritos se guarda en ~/.cache/wallpaper-favoritos.txt
 EOF
 }
 
@@ -55,6 +57,22 @@ line_present() {
   local path="$1"
   [[ -f "$FAVORITES_FILE" ]] || return 1
   grep -Fxq -- "$path" "$FAVORITES_FILE"
+}
+
+apply_wallpaper() {
+  local path="$1"
+
+  if [[ -z "$path" || ! -f "$path" ]]; then
+    echo "Error: No se pudo encontrar el wallpaper." >&2
+    exit 1
+  fi
+
+  if command -v noctalia >/dev/null 2>&1 && noctalia msg wallpaper-set "$path" >/dev/null 2>&1; then
+    notify-send "Fondo aplicado" -i image-x-generic -t 1500 || true
+  else
+    notify-send "No se pudo aplicar el fondo" -i dialog-error -t 3000 || true
+    exit 1
+  fi
 }
 
 cmd_add() {
@@ -110,10 +128,6 @@ cmd_ls() {
   fi
 }
 
-cmd_random() {
-  "$RANDOMIZER" --favoritos
-}
-
 cmd_clean() {
   if [[ ! -f "$FAVORITES_FILE" ]]; then
     echo "No hay favoritos todavía."
@@ -136,6 +150,80 @@ cmd_clean() {
   echo "Favoritos limpiados ($removed entradas eliminadas)."
 }
 
+pick_from_favorites() {
+  if [[ ! -f "$FAVORITES_FILE" ]]; then
+    echo "Error: No existe la lista de favoritos en $FAVORITES_FILE." >&2
+    echo "Añade fondos con: $HOME/bin/ui/wallpaper.sh add <ruta>" >&2
+    exit 1
+  fi
+
+  local -a favorites=()
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "$line" ]] && continue
+    if [[ -f "$line" ]]; then
+      favorites+=("$line")
+    fi
+  done <"$FAVORITES_FILE"
+
+  if [[ ${#favorites[@]} -eq 0 ]]; then
+    echo "Error: No hay fondos favoritos existentes en $FAVORITES_FILE." >&2
+    exit 1
+  fi
+
+  printf '%s\n' "${favorites[@]}" | shuf -n 1
+}
+
+pick_from_directory() {
+  local target_dir="$1"
+
+  if [[ ! -d "$target_dir" ]]; then
+    echo "Error: '$target_dir' no es un directorio válido." >&2
+    exit 1
+  fi
+
+  local -a clean_dirs=()
+  local dir lower
+  while IFS= read -r dir; do
+    lower="${dir,,}"
+    if [[ "$lower" == *phone* ]] || [[ "$lower" == *zip* ]]; then
+      continue
+    fi
+    clean_dirs+=("$dir")
+  done < <(find "$target_dir" -type d)
+
+  local -a files=()
+  local file
+  for dir in "${clean_dirs[@]}"; do
+    while IFS= read -r file; do
+      files+=("$file")
+    done < <(find "$dir" -maxdepth 1 -type f \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" -o -iname "*.gif" \))
+  done
+
+  if [[ ${#files[@]} -eq 0 ]]; then
+    echo "Error: No se encontraron imágenes en '$target_dir'." >&2
+    exit 1
+  fi
+
+  printf '%s\n' "${files[@]}" | shuf -n 1
+}
+
+cmd_random() {
+  local target="${1:-}"
+  local selected
+
+  if [[ -z "$target" ]]; then
+    selected="$(pick_from_favorites)"
+  elif [[ "$target" == "--all" || "$target" == "-a" ]]; then
+    selected="$(pick_from_directory "$WALLPAPERS_DIR")"
+  else
+    selected="$(pick_from_directory "$target")"
+  fi
+
+  apply_wallpaper "$selected"
+}
+
 case "${1:-help}" in
   add | a)
     shift
@@ -148,11 +236,12 @@ case "${1:-help}" in
   ls | list)
     cmd_ls
     ;;
-  random | rand)
-    cmd_random
-    ;;
   clean | prune)
     cmd_clean
+    ;;
+  random | rand)
+    shift
+    cmd_random "${1:-}"
     ;;
   help | -h | --help)
     usage
