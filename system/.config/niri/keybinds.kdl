@@ -17,6 +17,9 @@ binds {
   Super+Shift+A hotkey-overlay-title="Wallpaper Selector (Noctalia)" { 
     spawn "noctalia" "msg" "panel-toggle" "wallpaper"; 
   }
+  Super+Alt+W hotkey-overlay-title="Random Wallpaper (Favorites)" { 
+    spawn-sh "~/bin/ui/wallpaper.sh random"; 
+  }
   Super+Alt+A hotkey-overlay-title="Toggle theme (Light/Dark)" { 
     spawn "noctalia" "msg" "theme-mode-toggle"; 
   }
