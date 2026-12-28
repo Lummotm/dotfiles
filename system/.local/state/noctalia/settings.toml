@@ -322,13 +322,13 @@ wallpaper_scheme = "m3-tonal-spot"
 directory = "/home/davidn/Pictures/Wallpapers"
 
     [wallpaper.default]
-    path = "/home/davidn/Pictures/Wallpapers/Math/wallhaven-8gp1j1.png"
+    path = "/home/davidn/Pictures/Wallpapers/Space/space_wallhaven-k9gy7d.jpg"
 
     [wallpaper.last]
-    path = "/home/davidn/Pictures/Wallpapers/Math/wallhaven-8gp1j1.png"
+    path = "/home/davidn/Pictures/Wallpapers/Space/space_wallhaven-k9gy7d.jpg"
 
     [wallpaper.monitors.HDMI-A-1]
-    path = "/home/davidn/Pictures/Wallpapers/Math/wallhaven-8gp1j1.png"
+    path = "/home/davidn/Pictures/Wallpapers/Space/space_wallhaven-k9gy7d.jpg"
 
     [wallpaper.monitors.eDP-1]
     path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0369.JPG"
