@@ -23,14 +23,10 @@ if [ "$1" = "--inner" ]; then
   exec tmux new-session
 fi
 
-# Modo 3: lanzado desde el compositor -> abrir la terminal elegida
+# Modo 3: lanzado desde el compositor -> abrir kitty
 term="${1:-kitty}"
-case "$term" in
-kitty) exec kitty --title=tmux -e "$SELF" --inner ;;
-foot) exec foot --title=tmux "$SELF" --inner ;;
-ghostty) exec ghostty --title=tmux -e "$SELF" --inner ;;
-*)
+if [ "$term" != "kitty" ]; then
   echo "Terminal no soportada: $term" >&2
   exit 1
-  ;;
-esac
+fi
+exec kitty --title=tmux -e "$SELF" --inner

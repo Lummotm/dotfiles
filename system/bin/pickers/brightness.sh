@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 source "$HOME/bin/pickers/dependencies/core.sh"
+source "$HOME/bin/lib/compositor.sh"
 
 rofi_cmd() {
     rofi_core -w "15%" "$@"
@@ -36,12 +37,7 @@ send_brightness_notification() {
 }
 
 get_active_devices() {
-    # Usa la IPC del compositor activo para encontrar los monitores.
-    if pgrep -x Hyprland >/dev/null; then
-        hyprctl monitors -j | jq -r '.[].name'
-    else
-        niri msg --json outputs | jq -r 'to_entries[] | select(.value.logical != null) | .key'
-    fi
+    compositor_list_outputs
 }
 
 get_brightness() {

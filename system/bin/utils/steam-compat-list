@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""Lista los juegos instalados de Steam y la versión de compatibilidad que usan."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+STEAM_ROOT = Path.home() / ".local/share/Steam"
+
+EXCLUDED_APPIDS = {
+    "228980",   # Steamworks Common Redistributables
+    "1070560",  # Steam Linux Runtime 1.0 (scout)
+    "1391110",  # Steam Linux Runtime 2.0 (soldier)
+    "1628350",  # Steam Linux Runtime 3.0 (sniper)
+    "2805730",  # Proton 9.0 (Beta)
+    "4183110",  # Steam Linux Runtime 4.0
+}
+
+TOOL_NAME_PREFIXES = (
+    "Proton ",
+    "Steam Linux Runtime",
+    "Steamworks ",
+)
+
+TOOL_DISPLAY_NAMES = {
+    "Proton - Experimental": "Proton Experimental",
+    "proton-ge-custom": "Proton-GE",
+}
+
+STOCK_TOOL_DIRS = {
+    "proton_experimental": "Proton - Experimental",
+    "proton-stable": "Proton 11.0",
+    "proton_11": "Proton 11.0",
+    "proton_10": "Proton 10.0",
+    "proton_9": "Proton 9.0 (Beta)",
+    "proton-hotfix": "Proton Hotfix",
+}
+
+
+def parse_vdf(text: str) -> dict:
+    """Parser mínimo de VDF de Valve (claves/valores y bloques)."""
+    i = 0
+    n = len(text)
+
+    def skip_ws():
+        nonlocal i
+        while i < n:
+            if text[i] in " \t\r\n":
+                i += 1
+            elif text.startswith("//", i):
+                end = text.find("\n", i)
+                i = n if end == -1 else end + 1
+            else:
+                break
+
+    def parse_string() -> str:
+        nonlocal i
+        if i >= n or text[i] != '"':
+            raise ValueError("se esperaba una cadena entre comillas")
+        i += 1
+        out = []
+        while i < n:
+            c = text[i]
+            if c == "\\":
+                i += 1
+                if i >= n:
+                    break
+                esc = text[i]
+                out.append({"n": "\n", "t": "\t"}.get(esc, esc))
+                i += 1
+            elif c == '"':
+                i += 1
+                return "".join(out)
+            else:
+                out.append(c)
+                i += 1
+        raise ValueError("cadena sin cerrar")
+
+    def parse_object() -> dict:
+        nonlocal i
+        obj = {}
+        while True:
+            skip_ws()
+            if i >= n:
+                return obj
+            if text[i] == "}":
+                i += 1
+                return obj
+            key = parse_string()
+            skip_ws()
+            if i < n and text[i] == "{":
+                i += 1
+                obj[key] = parse_object()
+            else:
+                obj[key] = parse_string()
+
+    skip_ws()
+    if i < n and text[i] == "{":
+        i += 1
+    return parse_object()
+
+
+def read_vdf(path: Path) -> dict:
+    try:
+        return parse_vdf(path.read_text(encoding="utf-8", errors="ignore"))
+    except OSError:
+        return {}
+
+
+def read_version_file(path: Path) -> str | None:
+    try:
+        line = path.read_text(encoding="utf-8", errors="ignore").strip().splitlines()[0]
+    except (OSError, IndexError):
+        return None
+    parts = line.split()
+    return parts[-1] if parts else None
+
+
+def find_libraries() -> list[Path]:
+    libraries = [STEAM_ROOT]
+    folders = read_vdf(STEAM_ROOT / "config" / "libraryfolders.vdf").get(
+        "libraryfolders", {}
+    )
+    for value in folders.values():
+        if isinstance(value, dict):
+            path = value.get("path")
+            if path:
+                libraries.append(Path(path))
+
+    unique = []
+    seen = set()
+    for lib in libraries:
+        try:
+            key = lib.expanduser().resolve()
+        except OSError:
+            key = lib
+        if key not in seen and (lib / "steamapps").is_dir():
+            seen.add(key)
+            unique.append(lib)
+    return unique
+
+
+def read_manifests(libraries: list[Path]) -> dict[str, str]:
+    games = {}
+    for lib in libraries:
+        steamapps = lib / "steamapps"
+        for manifest in steamapps.glob("appmanifest_*.acf"):
+            text = manifest.read_text(encoding="utf-8", errors="ignore")
+            appid = re.search(r'"appid"\s+"(\d+)"', text)
+            name = re.search(r'"name"\s+"([^"]+)"', text)
+            if appid and name:
+                games[appid.group(1)] = name.group(1)
+    return games
+
+
+def read_forced_mappings() -> dict[str, str]:
+    config = read_vdf(STEAM_ROOT / "config" / "config.vdf")
+    mapping = (
+        config.get("InstallConfigStore", {})
+        .get("Software", {})
+        .get("Valve", {})
+        .get("Steam", {})
+        .get("CompatToolMapping", {})
+    )
+    forced = {}
+    if isinstance(mapping, dict):
+        for appid, info in mapping.items():
+            if isinstance(info, dict) and info.get("name"):
+                forced[appid] = info["name"]
+    return forced
+
+
+def resolve_tool_version(tool_name: str, libraries: list[Path]) -> str | None:
+    """Busca la versión instalada de una herramienta de compatibilidad."""
+    tool_dirs = [
+        STEAM_ROOT / "compatibilitytools.d",
+        Path("/usr/share/steam/compatibilitytools.d"),
+    ]
+    for base in tool_dirs:
+        if not base.is_dir():
+            continue
+        for entry in base.iterdir():
+            if not entry.is_dir():
+                continue
+            names = {entry.name}
+            compat_vdf = read_vdf(entry / "compatibilitytool.vdf")
+            tools = compat_vdf.get("compatibilitytools", {}).get("compat_tools", {})
+            if isinstance(tools, dict):
+                names.update(tools.keys())
+            if tool_name in names:
+                return read_version_file(entry / "version")
+
+    dir_name = STOCK_TOOL_DIRS.get(tool_name)
+    if dir_name:
+        for lib in libraries:
+            tool_dir = lib / "steamapps" / "common" / dir_name
+            if tool_dir.is_dir():
+                return read_version_file(tool_dir / "version")
+    return None
+
+
+def tool_name_from_path(path: str) -> str | None:
+    if not path:
+        return None
+    if "compatibilitytools.d/" in path:
+        tail = path.split("compatibilitytools.d/", 1)[1].split("/", 1)[0]
+        return TOOL_DISPLAY_NAMES.get(tail, tail)
+    if "/common/" in path:
+        tail = path.split("/common/", 1)[1].split("/", 1)[0]
+        return TOOL_DISPLAY_NAMES.get(tail, tail)
+    return None
+
+
+def read_prefix_info(libraries: list[Path], appid: str) -> dict:
+    info = {}
+    for lib in libraries:
+        compat_dir = lib / "steamapps" / "compatdata" / appid
+        config_info = compat_dir / "config_info"
+        version_file = compat_dir / "version"
+        if not config_info.exists() and not version_file.exists():
+            continue
+        version = read_version_file(version_file)
+        tool = None
+        lines = []
+        if config_info.exists():
+            try:
+                lines = config_info.read_text(
+                    encoding="utf-8", errors="ignore"
+                ).splitlines()
+            except OSError:
+                lines = []
+        if lines:
+            if not version:
+                version = lines[0].strip() or None
+            if len(lines) > 1:
+                tool = tool_name_from_path(lines[1].strip())
+        info = {"version": version, "tool": tool}
+        break
+    return info
+
+
+def format_compat(appid: str, libraries: list[Path], forced: dict[str, str]) -> str:
+    forced_tool = forced.get(appid)
+    if forced_tool:
+        version = resolve_tool_version(forced_tool, libraries)
+        label = forced_tool
+        if version:
+            label = f"{version} ({forced_tool})"
+        return f"{label} [forzado]"
+
+    prefix = read_prefix_info(libraries, appid)
+    version = prefix.get("version")
+    tool = prefix.get("tool")
+    if version and tool and tool.lower() not in version.lower():
+        return f"{version} ({tool})"
+    if version:
+        return version
+    return "—"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Lista juegos de Steam instalados y su versión de compatibilidad."
+    )
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="incluir también runtimes y herramientas de Proton",
+    )
+    args = parser.parse_args()
+
+    libraries = find_libraries()
+    if not libraries:
+        print("No se encontró ninguna biblioteca de Steam.", file=sys.stderr)
+        return 1
+
+    games = read_manifests(libraries)
+    forced = read_forced_mappings()
+
+    rows = []
+    for appid, name in games.items():
+        if not args.all:
+            if appid in EXCLUDED_APPIDS or name.startswith(TOOL_NAME_PREFIXES):
+                continue
+        rows.append((name, appid, format_compat(appid, libraries, forced)))
+
+    rows.sort(key=lambda row: (row[0].casefold(), row[1]))
+
+    name_width = max([len("JUEGO")] + [len(r[0]) for r in rows])
+    compat_width = max([len("COMPATIBILIDAD")] + [len(r[2]) for r in rows])
+    print(f"{'JUEGO':<{name_width}}  {'APPID':<7}  {'COMPATIBILIDAD':<{compat_width}}")
+    print(f"{'-' * name_width}  {'-' * 7}  {'-' * compat_width}")
+    for name, appid, compat in rows:
+        print(f"{name:<{name_width}}  {appid:<7}  {compat}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

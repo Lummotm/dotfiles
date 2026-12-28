@@ -1,9 +1,2 @@
 // No arrancar polkit-gnome: Noctalia proporciona el agente Polkit integrado.
-// Evita registrar dos agentes de autenticación en la misma sesión.
-// spawn-at-startup "dunst"
-// // spawn-at-startup "waybar"
-// spawn-at-startup "sunsetr"
-// spawn-at-startup "mpd-mpris"
-
 spawn-sh-at-startup "~/bin/sys/0-post-boot.sh"
-

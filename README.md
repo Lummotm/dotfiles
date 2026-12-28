@@ -1,6 +1,6 @@
 # Lummotm's Dotfiles
 
-Mis dotfiles personales para Arch Linux (CachyOS) en Wayland. La sesión principal usa **niri** con **Noctalia** como interfaz (barra, notificaciones, paneles, selector de fondos), fish como shell, Neovim como editor y kitty/foot/ghostty, tmux, mpd/rmpc para música.
+Mis dotfiles personales para Arch Linux (CachyOS) en Wayland. La sesión principal usa **niri** con **Noctalia** como interfaz (barra, notificaciones, paneles, selector de fondos), fish como shell, Neovim como editor, kitty y tmux, y mpd/rmpc para música.
 
 El repositorio cubre tanto el portátil (ASUS Vivobook, gráfica híbrida AMD + NVIDIA, ahorro de batería) como perfiles de escritorio, y mantiene varios perfiles visuales intercambiables.
 
@@ -17,10 +17,12 @@ El instalador es interactivo y detecta el tipo de máquina y la GPU. Sin argumen
 
 ```bash
 ~/dotfiles/install/install.sh --apply                  # enlaza system con stow y aplica tema
-~/dotfiles/install/install.sh --theme noctalia         # tema para --apply (por defecto: vertbar-bordered)
+~/dotfiles/install/install.sh --theme blur-rounded     # tema para --apply (por defecto: blur-rounded)
 ~/dotfiles/install/install.sh --dotfiles               # clona el repo y configura git
 ~/dotfiles/install/install.sh --resources              # extrae fuentes, iconos, temas y wallpapers
-~/dotfiles/install/install.sh --timers                 # activa los timers de usuario
+~/dotfiles/install/install.sh --timers                 # timers por defecto: backup sí, fondos no
+~/dotfiles/install/install.sh --timer wallpaper-cycle  # activa solo el timer de fondos
+~/dotfiles/install/install.sh --no-timer restic-auto   # desactiva solo el timer de backup
 ~/dotfiles/install/install.sh --packages               # instala paquetes de install/packages.txt
 ~/dotfiles/install/install.sh --pkg-add --section=misc <paquete>
 ~/dotfiles/install/install.sh --pkg-del <paquete>
@@ -48,12 +50,13 @@ El repositorio está pensado para GNU stow, con un único paquete (`system/`) qu
 
 * `system/`: el paquete stow (`system/bin` → `~/bin`, `system/.config` → `~/.config`, `system/.local` → `~/.local`, `system/.sage` → `~/.sage`).
   * `system/bin/{apps,pickers,sys,ui,utils}/`: scripts personales, expuestos en `~/bin/...`.
-  * `system/.config/`: configuración de las aplicaciones (niri, Noctalia, fish, Neovim, tmux, mpd, kitty, waybar/rofi heredados, etc.) y unidades systemd de usuario.
+  * `system/bin/lib/compositor.sh`: adaptador común para detectar el compositor y operar sobre monitores/configuración.
+  * `system/.config/`: configuración de las aplicaciones (niri, Noctalia, fish, Neovim, tmux, mpd, kitty, etc.) y unidades systemd de usuario.
   * `system/.local/state/noctalia/`: estado y ajustes de Noctalia.
-* `themes/`: perfiles visuales (`niri`, `waybar`, `rofi`, colores de Noctalia, etc.) que aplica `~/bin/ui/theme-selector.sh`.
+* `themes/`: estilos de ventana por tema y por compositor (`.config/<compositor>/...`); ahora mismo solo Niri está activo. Los aplica `~/bin/ui/theme-selector.sh`.
 * `install/`: `install.sh` (instalación completa y módulos sueltos) y `packages.txt`.
 * `extra/`: archivos del sistema que requieren root o no deben enlazarse con stow (`greetd`, `keyd`, `sudoers`, `systemd`, `pacman`, `mimeapps.list`, `bashrc`) y `resources.7z` con fuentes, iconos, temas y fondos. Se copian o extraen con el instalador (`--resources`, `--login`, `--sudoers`, etc.).
-* `archive/`: configuraciones antiguas (Rofi/Waybar/Hyprland y scripts retirados) que se conservan como referencia; no son configuraciones activas.
+* `archive/`: configuraciones antiguas (Rofi/Waybar/Hyprland, scripts y temas retirados) que se conservan como referencia; no son configuraciones activas.
 
 `install.sh --apply` crea previamente las carpetas reales necesarias para que stow enlace archivos individuales en lugar de plegar directorios completos, y marca con `skip-worktree` los archivos personales/generados por temas para no commitear cambios locales accidentales.
 
@@ -67,7 +70,9 @@ Los perfiles visuales se aplican con:
 ~/bin/ui/theme-selector.sh              # menú interactivo
 ```
 
-Temas disponibles: `borderless-huge-gaps-windows-vertbar`, `noctalia`, `squared-horizontal-bar`, `top-minimal-bar-rounded`, `vertbar-bordered`, `vertbar-fullscreen`.
+Temas disponibles (nombrados por el estilo de ventana): `borderless-gaps`, `blur-rounded`, `blur-square`, `bordered-rounded`, `bordered-square`, `edge-to-edge`.
+
+Cada tema puede aportar archivos para varios compositores bajo `.config/<compositor>/`; el selector los enlaza y recarga el compositor activo. Niri es el único compositor activo por ahora, pero el instalador (`--compositor`), los scripts (`~/bin/lib/compositor.sh`) y los temas están preparados para añadir otros compositores sin rehacer la lógica.
 
 ## Fondos de pantalla y timers
 
@@ -85,10 +90,19 @@ Los favoritos se guardan en `~/.cache/wallpaper-favoritos.txt` (respetando `XDG_
 
 Atajos en niri: `Super+Shift+A` abre el panel de fondos de Noctalia y `Super+Alt+W` aplica un favorito aleatorio.
 
-Los timers de usuario viven en `system/.config/systemd/user/` y se habilitan con `install.sh --timers`:
+Los timers de usuario viven en `system/.config/systemd/user/` y son opcionales. `install.sh --timers` (y `--full`/`--services-*`) aplica la selección por defecto: `restic-auto.timer` activo y `wallpaper-cycle.timer` inactivo.
 
-* `wallpaper-cycle.timer`: cada 30 minutos aplica un fondo favorito aleatorio.
-* `restic-auto.timer`: cada 30 minutos lanza el backup con restic.
+* `restic-auto.timer`: cada 30 minutos lanza el backup con restic (activo por defecto).
+* `wallpaper-cycle.timer`: cada 30 minutos aplica un fondo favorito aleatorio (inactivo por defecto).
+
+Para activar o desactivar cada uno por separado:
+
+```bash
+~/dotfiles/install/install.sh --timer wallpaper-cycle   # activa ese timer
+~/dotfiles/install/install.sh --no-timer restic-auto    # desactiva ese timer
+```
+
+También aceptan `all` (`--timer all`, `--no-timer all`) y se pueden combinar con `--timers`, `--full` o `--services-*` para partir de los valores por defecto y sobrescribir solo los indicados (por ejemplo, `--full --timer wallpaper-cycle`).
 
 Ambos están ligados a `graphical-session.target` (`PartOf`/`After`/`WantedBy`) y se ejecutan solo con sesión gráfica activa.
 

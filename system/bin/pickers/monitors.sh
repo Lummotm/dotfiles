@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 source "$HOME/bin/pickers/dependencies/core.sh"
+source "$HOME/bin/lib/compositor.sh"
 
 CONFIG_STR="$HOME/dotfiles/system/.config/niri/monitors.kdl"
 PY_TOGGLE="$HOME/.config/niri/bin/niri_prop_toggle.py"
@@ -7,7 +8,6 @@ PY_TOGGLE="$HOME/.config/niri/bin/niri_prop_toggle.py"
 INTERNAL="eDP-1"
 EXT_HDMI="HDMI-A-1"
 EXT_DP="DP-1"
-STATE_FLAG="/tmp/monitor-off-flag"
 ROTATED_FLAG="/tmp/monitor-rotated-flag"
 
 LAPTOP_ONLY=" Only Laptop"
@@ -17,39 +17,23 @@ TOGGLE_OFF="󰶐 All Off"
 TOGGLE_ON="󰍺 All On"
 
 rofi_cmd() {
-  rofi_core -w "21ch" -mesg "Select an option:" -N -c 'textbox{ padding: 5px;}' "$@"
+  rofi_core -p "Select an option:"
 }
+
+COMPOSITOR="$(compositor_detect)"
 
 if [ -f "$ROTATED_FLAG" ]; then
   ROTATE=" Swap to Horizontal"
 fi
 
-if grep -q '^include "monitor-modes/external-right.kdl"' "$CONFIG_STR"; then
+if grep -q '^include "monitor-modes/external-right.kdl"' "$CONFIG_STR" 2>/dev/null; then
   SIDE_TOGGLE="󰹑 External Left"
 else
   SIDE_TOGGLE="󰹈 External Right"
 fi
 
-if [[ -n "$(pgrep niri-session)" ]]; then
-  COMPOSITOR="niri"
-elif [[ -n "$(pgrep -x Hyprland)" ]]; then
-  COMPOSITOR="hyprland"
-fi
-
 monitor_toggle_cmd() {
-  local monitor=$1
-  local compositor=$2
-  local state=$3
-
-  if [[ "$compositor" == "niri" ]]; then
-    niri msg output "$monitor" "$state"
-  elif [[ "$compositor" == "hyprland" ]]; then
-    if [[ "$state" == "off" ]]; then
-      hyprctl keyword monitor "$monitor, disable"
-    else
-      hyprctl keyword monitor "$monitor, preferred, auto, 1"
-    fi
-  fi
+  compositor_set_output "$1" "$2"
 }
 
 monitor_rotate() {
@@ -59,47 +43,40 @@ monitor_rotate() {
   python3 "$PY_TOGGLE" "$CONFIG_STR" "$FIELD" "$PROPERTY"
 }
 
-options="$LAPTOP_ONLY\n$EXT_ONLY\n$TOGGLE_ON\n$TOGGLE_OFF\n$ROTATE\n$SIDE_TOGGLE"
+options="$LAPTOP_ONLY\n$EXT_ONLY\n$TOGGLE_ON\n$TOGGLE_OFF"
+if [[ "$COMPOSITOR" == "niri" ]]; then
+  options+="\n$ROTATE\n$SIDE_TOGGLE"
+fi
 selected=$(echo -e "$options" | rofi_cmd)
 
 case "$selected" in
 "$LAPTOP_ONLY")
-  monitor_toggle_cmd "$INTERNAL" "$COMPOSITOR" on
-  monitor_toggle_cmd "$EXT_HDMI" "$COMPOSITOR" off
-  monitor_toggle_cmd "$EXT_DP" "$COMPOSITOR" off
-  rm -f "$STATE_FLAG"
+  monitor_toggle_cmd "$INTERNAL" on
+  monitor_toggle_cmd "$EXT_HDMI" off
+  monitor_toggle_cmd "$EXT_DP" off
   ;;
 "$EXT_ONLY")
-  monitor_toggle_cmd "$EXT_HDMI" "$COMPOSITOR" on
-  monitor_toggle_cmd "$EXT_DP" "$COMPOSITOR" on
-  monitor_toggle_cmd "$INTERNAL" "$COMPOSITOR" off
-  rm -f "$STATE_FLAG"
+  monitor_toggle_cmd "$EXT_HDMI" on
+  monitor_toggle_cmd "$EXT_DP" on
+  monitor_toggle_cmd "$INTERNAL" off
   ;;
 "$TOGGLE_ON")
-  monitor_toggle_cmd "$EXT_HDMI" "$COMPOSITOR" on
-  monitor_toggle_cmd "$EXT_DP" "$COMPOSITOR" on
-  monitor_toggle_cmd "$INTERNAL" "$COMPOSITOR" on
+  monitor_toggle_cmd "$EXT_HDMI" on
+  monitor_toggle_cmd "$EXT_DP" on
+  monitor_toggle_cmd "$INTERNAL" on
   ;;
 "$TOGGLE_OFF")
-  if [[ "$COMPOSITOR" == "hyprland" ]]; then
-    hyprctl dispatch dpms off
-  else
-    niri msg action power-off-monitors
-  fi
+  compositor_power_off_monitors
   ;;
 "$SIDE_TOGGLE")
   if [[ "$COMPOSITOR" == "niri" ]]; then
     python3 "$PY_TOGGLE" "$CONFIG_STR" "monitor-modes/external-right.kdl" "include"
     python3 "$PY_TOGGLE" "$CONFIG_STR" "monitor-modes/external-left.kdl" "include"
-    niri msg action reload-config
-  else
-    notify-send "Monitores" "El cambio de lado se configura en hyprland.lua"
+    compositor_reload_config
   fi
   ;;
 "$ROTATE")
-  if [[ "$COMPOSITOR" == "hyprland" ]]; then
-    notify-send "Monitores" "Usa Super+Alt+R para girar los monitores"
-  else
+  if [[ "$COMPOSITOR" == "niri" ]]; then
     if [ -f "$ROTATED_FLAG" ]; then
       monitor_rotate
       rm "$ROTATED_FLAG"
@@ -107,10 +84,10 @@ case "$selected" in
       monitor_rotate
       touch "$ROTATED_FLAG"
     fi
-  fi
-  if [[ "$COMPOSITOR" == "niri" ]] && niri msg outputs | grep -qE "($EXT_HDMI|$EXT_DP)"; then
-    sleep 1
-    monitor_toggle_cmd "$INTERNAL" "$COMPOSITOR" off
+    if niri msg outputs | grep -qE "($EXT_HDMI|$EXT_DP)"; then
+      sleep 1
+      monitor_toggle_cmd "$INTERNAL" off
+    fi
   fi
   ;;
 esac

@@ -9,7 +9,7 @@ SEARCH_DIRS=(
 if [[ -f "$ROFI_CORE" ]]; then
   source "$ROFI_CORE"
 else
-  echo "Error: No se encontró rofi-core.sh en $ROFI_CORE" >&2
+  echo "Error: No se encontró core.sh en $ROFI_CORE" >&2
   exit 1
 fi
 

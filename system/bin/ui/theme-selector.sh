@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$HOME/bin/lib/compositor.sh"
+
 THEMES_DIR="$HOME/dotfiles/themes"
 STATE_DIR="$HOME/.cache/theme-selector"
 MANIFEST="$STATE_DIR/manifest"
@@ -68,12 +70,7 @@ apply_theme() {
 }
 
 reload_apps() {
-  pkill -SIGUSR2 waybar 2>/dev/null || true
-  if pgrep -x Hyprland >/dev/null; then
-    hyprctl reload 2>/dev/null || true
-  elif pgrep -x niri >/dev/null || pgrep -x niri-session >/dev/null; then
-    niri msg action reload-config 2>/dev/null || true
-  fi
+  compositor_reload_config 2>/dev/null || true
 }
 
 list_theme_names() {

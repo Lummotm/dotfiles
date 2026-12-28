@@ -3,7 +3,7 @@
 #
 #   center-noctalia.sh --list      imprime las opciones, una por linea
 #   center-noctalia.sh "<opcion>"  ejecuta la opcion (Noctalia pasa {selection})
-#   center-noctalia.sh             menu interactivo (fallback rofi/tofi)
+#   center-noctalia.sh             menu interactivo (Noctalia dmenu)
 
 source "$HOME/bin/pickers/dependencies/core.sh"
 
@@ -22,7 +22,7 @@ trap 'rc=$?; log_debug "EXIT pid=$$ rc=$rc choice=${choice:-<unset>}"; exit "$rc
 pick_color() { yad --color --title="Selector" | wl-copy; }
 
 # Orden de la lista y comando asociado a cada opcion
-ORDER=(Audio Network Monitor Brightness Bluetooth Backup Music Killer Mount "Color Picker" Icons Notes Documents Themes)
+ORDER=(Audio Network Monitor Brightness Bluetooth Backup Music Killer Mount "Color Picker" Notes Documents Themes)
 declare -A ACTIONS=(
   [Audio]="$P/audio.sh"
   [Network]="$P/ronema/network.sh"
@@ -33,7 +33,6 @@ declare -A ACTIONS=(
   [Music]="$P/music.sh"
   [Mount]="$P/mount.sh"
   ["Color Picker"]=pick_color
-  [Icons]="$P/nerd-icons.sh"
   [Notes]="$P/notes.sh"
   [Documents]="$P/document-opener.sh"
   [Themes]="$P/theme-selector.sh"
@@ -65,15 +64,15 @@ if [[ -n "$1" ]]; then
   export PICKER_ENGINE="${PICKER_ENGINE:-noctalia}"
   log_debug "ARG choice_raw=$* choice=$choice engine=$PICKER_ENGINE"
 else
-  export PICKER_ENGINE="${PICKER_ENGINE:-rofi}"
-  choice=$(printf '%s\n' "${ORDER[@]}" | rofi_core -w "35ch" -p "Select Menu:")
+  export PICKER_ENGINE="noctalia"
+  choice=$(printf '%s\n' "${ORDER[@]}" | rofi_core -p "Select Menu:")
   choice=$(trim "$choice")
   log_debug "INTERACTIVE choice=$choice engine=$PICKER_ENGINE"
 fi
 
 if [[ -n "${ACTIONS[$choice]}" ]]; then
   # Noctalia no siempre conserva las variables del entry al ejecutar el
-  # comando. Forzar el engine evita que los pickers intenten abrir rofi.
+  # comando. Forzar el engine mantiene todos los pickers en Noctalia.
   log_debug "ACTION choice=$choice action=${ACTIONS[$choice]} forced_engine=noctalia"
   PICKER_ENGINE=noctalia "${ACTIONS[$choice]}"
   rc=$?

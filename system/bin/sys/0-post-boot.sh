@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 
-# Don't wanna dupe scripts
-SCRIPTS=(
-  "battery-notification.sh"
-)
 STATUS=0
 for power_supply in /sys/class/power_supply/*; do
   if [[ -r "$power_supply/type" && "$(cat "$power_supply/type")" == "Mains" &&
@@ -13,17 +9,8 @@ for power_supply in /sys/class/power_supply/*; do
   fi
 done
 
-for s in "${SCRIPTS[@]}"; do
-  pkill -f "$s"
-done
-
 # No arrancar polkit-gnome: Noctalia registra su propio agente Polkit.
-# Lanzar ambos provoca "An authentication agent already exists".
-# dunst &
-# sunsetr &
-# $HOME/bin/utils/start-talis.sh &
 mpd-mpris &
-# bluetoothctl power off &
 
 "$HOME/bin/sys/mute-sound.sh"
 "$HOME"/bin/sys/monitor-toggle.sh startup
@@ -40,11 +27,6 @@ if [[ "$STATUS" == "1" ]]; then
 else
   brightnessctl set 20%
 fi
-
-# {
-#   "$HOME"/bin/sys/battery-mode-check.sh
-#   "$HOME"/bin/sys/battery-notification.sh
-# } &
 
 {
   # Deberia de esperar a que se busque wifi antes de sync

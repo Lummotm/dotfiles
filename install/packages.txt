@@ -77,8 +77,6 @@ imagemagick
 xapp-mp3-thumbnailer
 nautilus
 ufw
-xorg-xkill # legacy for xorg
-xorg-xinput
 pv # cool af pipe viewer for bash
 
 [nvim]
@@ -105,8 +103,6 @@ libxkbcommon-x11
 libdecor
 cliphist
 keyd
-pywal
-nwg-look
 aurutils
 tumbler
 gvfs-mtp
@@ -120,7 +116,6 @@ libnotify
 bluez-utils
 qrencode
 nm-connection-editor
-xorg-xrandr
 ddcutil
 noctalia
 yad
@@ -139,12 +134,6 @@ sagemath
 niri
 xwayland-satellite
 xdg-desktop-portal-gnome
-
-[hyprland]
-hyprland
-xdg-desktop-portal-hyprland
-grim
-slurp
 
 [printers]
 cups

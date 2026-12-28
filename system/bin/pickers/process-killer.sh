@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Process killer con rofi - diseñado para funcionar desde rofi-center
+# Process killer - diseñado para funcionar desde el centro de Noctalia
 
 source "$HOME/bin/pickers/dependencies/core.sh" 2>/dev/null || true
 
@@ -26,7 +26,7 @@ get_processes() {
         for(i=11; i<=NF; i++) full_cmd = full_cmd $i " "
         
         # Filtros básicos
-        if (cmd ~ /^\[/ || cmd ~ /rofi/ || cmd ~ /awk/ || cmd ~ /ps / || cmd ~ /bash.*process-killer/) next;
+        if (cmd ~ /^\[/ || cmd ~ /noctalia|dmenu/ || cmd ~ /awk/ || cmd ~ /ps / || cmd ~ /bash.*process-killer/) next;
         if (cmd ~ /^systemd/ && cmd !~ /--user/ && length(cmd) < 50) next;
             
         printf "%d|%-8s | %-7s | %-7s | %-10s | %s\n", length(full_cmd), $2, $3"%", $4"%", $1, full_cmd
@@ -76,11 +76,11 @@ main() {
     exit 0
   fi
 
-  # Mostrar en rofi y capturar selección
+  # Mostrar en Noctalia y capturar selección
   SELECTED=$(echo "$processes" | rofi_cmd)
   EXIT_CODE=$?
 
-  # Si cancela rofi (Escape), no hacer nada
+  # Si cancela (Escape), no hacer nada
   [[ $EXIT_CODE -ne 0 || -z "$SELECTED" ]] && exit 0
 
   # Matar el proceso seleccionado

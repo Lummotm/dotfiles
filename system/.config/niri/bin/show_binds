@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 import os
 import re
 import subprocess
@@ -69,28 +69,11 @@ max_key_len = max(len(key) for key, _ in binds)
 lines = [f"{key.ljust(max_key_len + 4)} {desc}" for key, desc in binds]
 rofi_input = "\n".join(lines)
 
-engine = os.environ.get("PICKER_ENGINE", "rofi")
-
 try:
-    if engine == "tofi":
-        subprocess.run(
-            ["tofi", "--prompt-text", "Keybinds: "],
-            input=rofi_input,
-            text=True,
-        )
-    else:
-        subprocess.run(
-            [
-                "rofi",
-                "-dmenu",
-                "-i",
-                "-matching",
-                "fuzzy",
-                "-theme-str",
-                "window {width: 35%;} listview {lines: 10;}",
-            ],
-            input=rofi_input,
-            text=True,
-        )
+    subprocess.run(
+        ["noctalia", "dmenu", "-p", "Keybinds:"],
+        input=rofi_input,
+        text=True,
+    )
 except FileNotFoundError:
     print(rofi_input)

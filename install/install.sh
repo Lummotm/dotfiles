@@ -17,19 +17,28 @@ PS3="Introduce el número de tu elección: "
 machine_type="${MACHINE_TYPE:-}" # laptop | desktop (si no, se detecta)
 gpu_type="${GPU_TYPE:-}"         # amd | intel | nvidia | amd+nvidia ... (si no, se detecta)
 GREETER="${GREETER:-}"           # noctalia | fgreeter (si no, depende del tipo de máquina)
-COMPOSITOR="${COMPOSITOR:-}"     # niri | hyprland
+COMPOSITOR="${COMPOSITOR:-niri}"
 THEME_NAME=""
 TRACKING_MODE=""
 SUDO_KEEPALIVE_PID=""
 ACTIONS=()
 packages=()
 
+# Añadir aquí los compositores soportados (sección [nombre] en packages.txt,
+# extra/greetd/nombre.toml y extra/bin/start-nombre).
+SUPPORTED_COMPOSITORS=(niri)
+
+compositor_supported() {
+  local candidate="$1" c
+  for c in "${SUPPORTED_COMPOSITORS[@]}"; do
+    [[ "$c" == "$candidate" ]] && return 0
+  done
+  return 1
+}
+
 TRACKED_FILES=(
-  "system/.config/rofi/colors.rasi"
-  "system/.config/waybar/colors.css"
   "system/.config/nvim/lazy-lock.json"
   "system/.config/discord/settings.json"
-  "system/.config/sioyek/prefs_user.config"
   "system/.config/niri/colors.kdl"
   "system/.config/btop/themes/noctalia.theme"
   "system/.config/gtk-3.0/noctalia.css"
@@ -46,16 +55,11 @@ TRACKED_FILES=(
 # Carpetas que deben ser reales (no symlinks) para que stow enlace
 # solo los archivos y no pliegue el directorio entero hacia el repo.
 STOW_REAL_DIRS=(
-  ".config/waybar"
-  ".config/rofi"
   ".config/niri"
-  ".config/hypr"
-  ".config/dunst"
   ".config/discord"
   ".config/zathura"
   ".config/nvim"
   ".config/nvim/lua"
-  ".config/sioyek"
   ".config/noctalia"
   ".config/calibre"
   ".config/btop/themes"
@@ -71,11 +75,45 @@ STOW_REAL_DIRS=(
   ".local/bin"
 )
 
-# Timers de usuario que se habilitan con setup_user_timers
-USER_TIMERS=(
-  restic-auto.timer
-  wallpaper-cycle.timer
+# Timers de usuario y su estado por defecto. Los servicios viven en
+# system/.config/systemd/user/. El backup se activa por defecto; la rotación de
+# fondos no. Se pueden cambiar con --timer/--no-timer (o --timers para aplicar
+# esta selección por defecto).
+TIMER_KEYS=(restic-auto wallpaper-cycle)
+declare -A TIMER_DEFAULTS=(
+  [restic-auto]=on
+  [wallpaper-cycle]=off
 )
+declare -A TIMER_DESCRIPTIONS=(
+  [restic-auto]="Backup automático con restic"
+  [wallpaper-cycle]="Rotación automática de fondos"
+)
+declare -A TIMER_OVERRIDES=()
+TIMER_APPLY_ALL=0
+
+timer_key_from_arg() {
+  local name="${1%.timer}"
+  if [[ "$name" == "all" ]]; then
+    printf '%s\n' all
+    return 0
+  fi
+  local key
+  for key in "${TIMER_KEYS[@]}"; do
+    if [[ "$key" == "$name" ]]; then
+      printf '%s\n' "$key"
+      return 0
+    fi
+  done
+  return 1
+}
+
+timer_available_list() {
+  local key list=()
+  for key in "${TIMER_KEYS[@]}"; do
+    list+=("$key")
+  done
+  printf '%s\n' "${list[*]}"
+}
 
 # ---------------------------------------------------------------------------
 # Logs
@@ -148,22 +186,6 @@ ask_machine_type() {
   select machine_type in "laptop" "desktop" "salir"; do
     case $machine_type in
     laptop | desktop) break ;;
-    salir) exit 0 ;;
-    *) echo "Opción inválida. Inténtalo de nuevo." ;;
-    esac
-  done
-}
-
-ask_compositor() {
-  [[ -n "$COMPOSITOR" ]] && return
-  if is_autoyes; then
-    COMPOSITOR="niri"
-    return
-  fi
-  echo -e "\n¿Qué compositor quieres usar como sesión por defecto?"
-  select COMPOSITOR in "niri" "hyprland" "salir"; do
-    case $COMPOSITOR in
-    niri | hyprland) break ;;
     salir) exit 0 ;;
     *) echo "Opción inválida. Inténtalo de nuevo." ;;
     esac
@@ -356,7 +378,7 @@ load_packages() {
     return 1
   fi
 
-  local sections=(core apps nvim de niri hyprland printers) s
+  local sections=(core apps nvim de "$COMPOSITOR" printers) s
   [[ "$gpu_type" == *amd* ]] && sections+=(amd)
   [[ "$gpu_type" == *intel* ]] && sections+=(intel)
   [[ "$gpu_type" == *nvidia* ]] && sections+=(nvidia)
@@ -666,18 +688,16 @@ install_all_packages() {
 }
 
 cleanup_wayland_session_files() {
-  local session_file
-  for session_file in \
-    /usr/share/wayland-sessions/hyprland.desktop \
-    /usr/share/wayland-sessions/niri.desktop; do
-    if [[ -f "$session_file" ]] && ! pacman -Qo "$session_file" &>/dev/null; then
-      sudo rm -f "$session_file"
-    fi
-  done
+  local compositor="${1:-$COMPOSITOR}"
+  local session_file="/usr/share/wayland-sessions/${compositor}.desktop"
+
+  if [[ -f "$session_file" ]] && ! pacman -Qo "$session_file" &>/dev/null; then
+    sudo rm -f "$session_file"
+  fi
 }
 
 install_compositor_packages() {
-  local compositor="$1"
+  local compositor="${1:-$COMPOSITOR}"
   local compositor_packages=()
 
   mapfile -t compositor_packages < <(read_pkg_section "$compositor")
@@ -691,13 +711,13 @@ install_compositor_packages() {
     return 0
   fi
 
-  cleanup_wayland_session_files
+  cleanup_wayland_session_files "$compositor"
   log "Instalando paquetes del compositor [$compositor]..."
   sudo pacman -S --needed --noconfirm "${compositor_packages[@]}"
 
-  if [[ "$compositor" == "niri" ]]; then
-    setup_noctalia_systemd_service
-  fi
+  case "$compositor" in
+  niri) setup_noctalia_systemd_service ;;
+  esac
 }
 
 setup_noctalia_systemd_service() {
@@ -730,11 +750,39 @@ setup_noctalia_systemd_service() {
 }
 
 setup_user_timers() {
-  log "Activando timers de usuario..."
+  local mode="${1:-}"
+  if [[ -z "$mode" ]]; then
+    if [[ "$TIMER_APPLY_ALL" == 1 ]]; then
+      mode=all
+    else
+      mode=overrides
+    fi
+  fi
 
+  local key unit desired has_changes=0
+  local keys=()
+
+  for key in "${TIMER_KEYS[@]}"; do
+    if [[ "$mode" == "all" || -v "TIMER_OVERRIDES[$key]" ]]; then
+      keys+=("$key")
+      has_changes=1
+    fi
+  done
+
+  if [[ "$has_changes" == 0 ]]; then
+    log "No hay timers de usuario que cambiar."
+    return 0
+  fi
+
+  log "Aplicando timers de usuario..."
   if [[ "$DRY_RUN" == "y" ]]; then
-    for timer in "${USER_TIMERS[@]}"; do
-      log "DRY RUN: systemctl --user enable $timer"
+    for key in "${keys[@]}"; do
+      desired="${TIMER_OVERRIDES[$key]:-${TIMER_DEFAULTS[$key]}}"
+      if [[ "$desired" == "on" ]]; then
+        log "DRY RUN: systemctl --user enable ${key}.timer"
+      else
+        log "DRY RUN: systemctl --user disable y stop ${key}.timer"
+      fi
     done
     return 0
   fi
@@ -742,18 +790,29 @@ setup_user_timers() {
   systemctl --user daemon-reload ||
     warning_log "No se pudo recargar systemd de usuario"
 
-  for timer in "${USER_TIMERS[@]}"; do
-    systemctl --user enable "$timer" 2>/dev/null ||
-      warning_log "No se pudo habilitar $timer"
-  done
-
-  # Si ya hay sesión gráfica activa, arrancarlos también ahora
+  local graphical_active=0
   if systemctl --user is-active --quiet graphical-session.target; then
-    for timer in "${USER_TIMERS[@]}"; do
-      systemctl --user start "$timer" 2>/dev/null ||
-        warning_log "No se pudo iniciar $timer"
-    done
+    graphical_active=1
   fi
+
+  for key in "${keys[@]}"; do
+    unit="${key}.timer"
+    desired="${TIMER_OVERRIDES[$key]:-${TIMER_DEFAULTS[$key]}}"
+    if [[ "$desired" == "on" ]]; then
+      log "Activando $unit (${TIMER_DESCRIPTIONS[$key]})"
+      systemctl --user enable "$unit" 2>/dev/null ||
+        warning_log "No se pudo habilitar $unit"
+      # Si ya hay sesión gráfica activa, arrancarlo también ahora
+      if [[ "$graphical_active" == 1 ]]; then
+        systemctl --user start "$unit" 2>/dev/null ||
+          warning_log "No se pudo iniciar $unit"
+      fi
+    else
+      log "Desactivando $unit (${TIMER_DESCRIPTIONS[$key]})"
+      systemctl --user disable "$unit" 2>/dev/null || true
+      systemctl --user stop "$unit" 2>/dev/null || true
+    fi
+  done
 }
 
 # ---------------------------------------------------------------------------
@@ -838,7 +897,7 @@ ensure_real_dirs() {
 }
 
 setup_apply() {
-  local theme="${THEME_NAME:-vertbar-bordered}"
+  local theme="${THEME_NAME:-blur-rounded}"
   log "Aplicando dotfiles comunes y tema $theme..."
 
   if [[ "$DRY_RUN" == "y" ]]; then
@@ -1324,18 +1383,19 @@ setup_hotspot_network() {
 setup_cool_greeter() {
   log "Instalando fggreeter..."
   local dir
-  local session_wrapper
-  if [[ "$COMPOSITOR" == "hyprland" ]]; then
-    session_wrapper="/usr/local/bin/start-hypr-session"
-  else
-    session_wrapper="/usr/local/bin/start-niri"
-  fi
+  local session_wrapper="/usr/local/bin/start-$COMPOSITOR"
+  local wrapper_src="$REPO_DIR/extra/bin/start-$COMPOSITOR"
   local local_fggreeter="$HOME/Projects/fggreeter/install.sh"
 
-  # Cambiar de compositor solo cambia --command en greetd. Si el greeter ya
-  # está instalado y tenemos su checkout local, reconfiguramos sin recompilar.
+  if [[ ! -f "$wrapper_src" ]]; then
+    error_log "No se encontró el wrapper de sesión $wrapper_src"
+    return 1
+  fi
+
+  # Si el greeter ya está instalado y tenemos su checkout local,
+  # reconfiguramos sin recompilar.
   if [[ -x /usr/local/bin/fggreeter && -x "$local_fggreeter" ]]; then
-    sudo cp "$REPO_DIR/extra/bin/$(basename "$session_wrapper")" "$session_wrapper"
+    sudo cp "$wrapper_src" "$session_wrapper"
     sudo chmod 755 "$session_wrapper"
     "$local_fggreeter" --no-build --no-deps --command "$session_wrapper" --user "$USER"
     return 0
@@ -1346,7 +1406,7 @@ setup_cool_greeter() {
   if git clone https://github.com/Lummotm/fggreeter "$dir/fggreeter"; then
     if (
       cd "$dir/fggreeter" &&
-        sudo cp "$REPO_DIR/extra/bin/$(basename "$session_wrapper")" "$session_wrapper" &&
+        sudo cp "$wrapper_src" "$session_wrapper" &&
         sudo chmod 755 "$session_wrapper" &&
         ./install.sh --command "$session_wrapper" --user "$USER"
     ); then
@@ -1366,8 +1426,7 @@ setup_login_greeter() {
   local greetd_config use_fggreeter=0
 
   # noctalia-greeter permite elegir sesión; fgreeter/autologin necesitan una
-  # sesión concreta y usan el wrapper correspondiente.
-  ask_compositor
+  # sesión concreta y usan el wrapper del compositor seleccionado.
   install_compositor_packages "$COMPOSITOR"
 
   case "$GREETER" in
@@ -1408,7 +1467,7 @@ setup_login_greeter() {
     sudo chmod 755 /usr/local/bin/wayland-launcher
   fi
 
-  # Los paquetes de Niri/Hyprland instalan sus propios .desktop.
+  # Los paquetes del compositor instalan su propio .desktop.
 
   sudo pacman -S --needed --noconfirm greetd python
   if pacman -Qi ly &>/dev/null; then
@@ -1470,7 +1529,7 @@ Instalación
   --full                     Instalación completa (detecta portátil y GPU)
   --dotfiles                 Clona el repo de dotfiles y configura git
   --apply                    Enlaza system con stow y aplica un tema
-  --theme <nombre>           Tema para --apply (por defecto: vertbar-bordered)
+  --theme <nombre>           Tema para --apply (por defecto: blur-rounded)
   --resources                Extrae fuentes, iconos y temas desde resources.7z
   --update-tracking <modo>   --track | --untrack: marca o desmarca los archivos de tema en git
 
@@ -1485,15 +1544,21 @@ Paquetes
 Sesión y sistema
   --login                    Configura el gestor de sesión (greetd)
   --greetd <greeter>         Igual que --login con greeter: noctalia | fgreeter
-  --compositor <wm>          Sesión por defecto: niri | hyprland
   --greeter                  Instala solo fggreeter
+  --compositor <nombre>      Compositor de la sesión (disponibles: niri)
   --audio                    Exclusión de Discord en PipeWire
   --keyd                     Configura keyd
   --bluetooth                Habilita Bluetooth y el reset del controlador tras arrancar
   --sudoers                  Reglas personalizadas de sudoers
   --dns                      Reglas de DNS personalizadas
   --printers                 Habilita CUPS
-  --timers                   Activa los timers de usuario (backup y fondos)
+  --timers                   Aplica los timers de usuario según su valor por defecto
+                             (restic-auto activo, wallpaper-cycle inactivo)
+  --timer <nombre>           Activa un timer (restic-auto | wallpaper-cycle | all)
+  --no-timer <nombre>        Desactiva un timer (restic-auto | wallpaper-cycle | all)
+                             (--timer/--no-timer son repetibles; con --timers, --full o
+                             --services-* parten de los valores por defecto; sueltos
+                             cambian solo los timers indicados)
   --grub                     Instala el tema de GRUB
 
 Portátil
@@ -1513,17 +1578,21 @@ Variables de entorno:
   MACHINE_TYPE=...    laptop | desktop (por defecto: se detecta por la batería)
   GPU_TYPE=...        amd, intel, nvidia, amd+nvidia... (por defecto: se detecta con lspci)
   GREETER=...          noctalia | fgreeter (equivale a --greetd; por defecto: según la máquina)
-  COMPOSITOR=...       niri | hyprland (por defecto: niri)
+  COMPOSITOR=...       Compositor de la sesión (por defecto: niri)
 
 Ejemplos:
   $0 --full
   AUTOYES=y $0 --full
   DRY_RUN=y $0 --full
-  $0 --dotfiles --apply --theme noctalia
+  $0 --dotfiles --apply --theme blur-rounded
   $0 --update-tracking --untrack
   $0 --pkg-add --section=apps firefox
   $0 --greetd fgreeter
-  $0 --login --compositor hyprland
+  $0 --login --greetd noctalia
+  $0 --login --compositor niri
+  $0 --timer wallpaper-cycle
+  $0 --no-timer restic-auto
+  $0 --full --no-timer wallpaper-cycle
   GPU_TYPE=amd+nvidia $0 --gpu
 EOF
 }
@@ -1566,7 +1635,7 @@ full_install() {
   service_install bluetooth
   setup_bluetooth_recover
   setup_crucial_disk_fstab
-  setup_user_timers
+  setup_user_timers all
   setup_grub
 
   if [[ "$machine_type" == "laptop" ]]; then
@@ -1591,6 +1660,11 @@ full_install() {
 # Argumentos
 # ---------------------------------------------------------------------------
 [[ $# -eq 0 ]] && set -- --full
+
+if ! compositor_supported "$COMPOSITOR"; then
+  echo "Error: compositor no soportado: '$COMPOSITOR'. Disponibles: ${SUPPORTED_COMPOSITORS[*]}" >&2
+  exit 1
+fi
 
 # Primera pasada: leer argumentos sin ejecutar nada
 while [[ $# -gt 0 ]]; do
@@ -1618,13 +1692,39 @@ while [[ $# -gt 0 ]]; do
     continue
     ;;
   --compositor)
-    case "${2:-}" in
-    niri | hyprland) COMPOSITOR="$2" ;;
-    *)
-      echo "Error: --compositor requiere 'niri' o 'hyprland'" >&2
+    if ! compositor_supported "${2:-}"; then
+      echo "Error: --compositor requiere uno de: ${SUPPORTED_COMPOSITORS[*]}" >&2
       exit 1
-      ;;
-    esac
+    fi
+    COMPOSITOR="$2"
+    shift 2
+    continue
+    ;;
+  --timer | --no-timer)
+    if [[ -z "${2:-}" ]]; then
+      echo "Error: $1 requiere un nombre de timer (disponibles: $(timer_available_list) | all)" >&2
+      exit 1
+    fi
+    if ! timer_key="$(timer_key_from_arg "$2")"; then
+      echo "Error: timer desconocido: '$2' (disponibles: $(timer_available_list) | all)" >&2
+      exit 1
+    fi
+    if [[ "$timer_key" == "all" ]]; then
+      for timer_key_all in "${TIMER_KEYS[@]}"; do
+        if [[ "$1" == "--timer" ]]; then
+          TIMER_OVERRIDES["$timer_key_all"]=on
+        else
+          TIMER_OVERRIDES["$timer_key_all"]=off
+        fi
+      done
+    else
+      if [[ "$1" == "--timer" ]]; then
+        TIMER_OVERRIDES["$timer_key"]=on
+      else
+        TIMER_OVERRIDES["$timer_key"]=off
+      fi
+    fi
+    [[ " ${ACTIONS[*]} " == *" --timers "* ]] || ACTIONS+=("--timers")
     shift 2
     continue
     ;;
@@ -1666,7 +1766,12 @@ while [[ $# -gt 0 ]]; do
   --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --resources | \
     --audio | --gpu | --bluetooth | --sudoers | --hotspot | --printers | \
     --timers | --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd)
-    ACTIONS+=("$1")
+    if [[ "$1" == "--timers" ]]; then
+      TIMER_APPLY_ALL=1
+      [[ " ${ACTIONS[*]} " == *" --timers "* ]] || ACTIONS+=("--timers")
+    else
+      ACTIONS+=("$1")
+    fi
     ;;
   --pkg-del)
     shift
@@ -1760,7 +1865,7 @@ for action in "${ACTIONS[@]}"; do
     setup_fish_shell
     service_install bluetooth
     setup_crucial_disk_fstab
-    setup_user_timers
+    setup_user_timers all
     ;;
   --services-laptop)
     machine_type="laptop"
@@ -1775,7 +1880,7 @@ for action in "${ACTIONS[@]}"; do
     setup_time_sync
     setup_autocpufreq
     setup_crucial_disk_fstab
-    setup_user_timers
+    setup_user_timers all
     setup_hotspot_network
     setup_toggle_gpu
     ;;

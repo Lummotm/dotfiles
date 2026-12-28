@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Port a bash de https://github.com/Marco98/rofi-mpc usando core.sh
-# Motor: PICKER_ENGINE=rofi|tofi|noctalia (ver core.sh)
+# Port a bash de https://github.com/Marco98/rofi-mpc usando core.sh (Noctalia)
 
 source "$HOME/bin/pickers/dependencies/core.sh"
 
@@ -85,7 +84,7 @@ Actions (for media keys / scripts):
   status                Print current track and volume
   -h, --help            Show this help
 
-Environment: PICKER_ENGINE=rofi|tofi|noctalia, PICKER_TIMEOUT=seconds
+Environment: PICKER_TIMEOUT=seconds
 EOF
 }
 

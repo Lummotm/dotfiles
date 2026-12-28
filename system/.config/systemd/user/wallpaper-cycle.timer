@@ -1,11 +1,11 @@
 [Unit]
-Description=Cambiar wallpaper de favoritos cada 30 minutos
+Description=Cambiar wallpaper de favoritos
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Timer]
 OnActiveSec=2min
-OnUnitInactiveSec=30min
+OnUnitInactiveSec=60min
 AccuracySec=1min
 
 [Install]

@@ -1,0 +1,12 @@
+#!/usr/bin/env sh
+# Captura la ventana activa con Grabit; si no hay ventana enfocada
+# (workspace vacío), cae a captura de pantalla completa.
+focused="$(niri msg -j focused-window 2>/dev/null)"
+case "$focused" in
+  ""|"null")
+    exec noctalia msg plugin snowballons/grabit:service all capture fullscreen
+    ;;
+  *)
+    exec noctalia msg plugin snowballons/grabit:service all capture window
+    ;;
+esac

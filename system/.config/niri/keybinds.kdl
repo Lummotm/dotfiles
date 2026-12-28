@@ -1,6 +1,6 @@
 // KEYBINDS
 binds {
-  Super+P { spawn-sh "PICKER_ENGINE=rofi ~/.config/niri/bin/show_binds ~/dotfiles/system/.config/niri/keybinds.kdl"; }
+  Super+P hotkey-overlay-title="Ver atajos de teclado" { spawn-sh "~/.config/niri/bin/show_binds ~/dotfiles/system/.config/niri/keybinds.kdl"; }
   Super+Alt+P hotkey-overlay-title="Power on/off monitors" { spawn-sh "~/bin/sys/monitor-toggle.sh"; }
   Super+Tab { toggle-overview; }
   Alt+Tab { spawn-sh "noctalia msg window-switcher hold"; }
@@ -77,7 +77,6 @@ binds {
   Super+Comma { consume-or-expel-window-left; }
   Super+Period { consume-or-expel-window-right; }
   Super+S { switch-preset-column-width; }
-  Super+Shift+S { switch-preset-window-height; }
 
   Super+1 { focus-workspace 1;}
   Super+2 { focus-workspace 2;}
@@ -125,10 +124,8 @@ binds {
     spawn "noctalia" "msg" "brightness-down"; 
   }
 
-  Print hotkey-overlay-title="Screenshot (fullscreen)" { screenshot-screen show-pointer=false; }
-  Super+Print hotkey-overlay-title="Screenshot (selected region)" { screenshot show-pointer=false; }
-  Shift+Print hotkey-overlay-title="Screenshot (current window)" { spawn "niri" "msg" "action" "screenshot-window" "--write-to-disk=false"; }
-
+  Print hotkey-overlay-title="Screenshot (fullscreen)" { spawn "noctalia" "msg" "screenshot-fullscreen" "--save-to-file"; }
+  Super+Print hotkey-overlay-title="Screenshot (selected region)" { spawn "noctalia" "msg" "screenshot-region" "--save-to-file"; }
   Super+Escape { toggle-keyboard-shortcuts-inhibit; }
 
   XF86AudioPlay  { spawn "playerctl" "play-pause"; }
