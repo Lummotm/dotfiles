@@ -16,7 +16,7 @@ order = [ "default", "Vertical" ]
     position = "left"
     reserve_space = false
     smart_auto_hide = true
-    start = [ "launcher", "clock", "wallpaper", "media" ]
+    start = [ "launcher", "clock", "wallpaper", "media", "group:g2" ]
     widget_spacing = 10
 
         [bar.Vertical.dead_zone.actions]
@@ -30,6 +30,17 @@ order = [ "default", "Vertical" ]
         fill = "surface_container"
         id = "g1"
         members = [ "tray" ]
+        opacity = 1.0
+        padding = 6.0
+
+        [[bar.Vertical.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g2"
+        members = [ "widget_2" ]
         opacity = 1.0
         padding = 6.0
 
@@ -212,13 +223,14 @@ width = 500
 [osd]
 background_opacity = 0.4499999899417162
 
-[plugin_settings."noctalia/wallhaven"]
-api_key = "fYkaFvIFMfjgj97LuBGauUSFTT3DzEnJ"
-
 [plugin_settings."remo/noctes"]
 paper_opacity = 0.7000000000000001
 save_path = "/home/davidn/Documents/Noctes-notes"
 tilt = false
+
+[plugin_settings."snowballons/grabit"]
+menu_placement = "attached"
+settings_placement = "attached"
 
 [plugin_settings."yuuto/arch-updater"]
 auto_check_hours = 168
@@ -253,6 +265,10 @@ settings_window_translucent = true
 
     [shell.panel]
     clipboard_placement = "attached"
+
+    [shell.screenshot]
+    confirm_region = true
+    directory = "/home/davidn/Pictures/Screenshots/archive"
 
     [[shell.session.actions]]
     action = "shutdown"
@@ -304,13 +320,13 @@ wallpaper_scheme = "m3-tonal-spot"
 directory = "/home/davidn/Pictures/Wallpapers"
 
     [wallpaper.default]
-    path = "/home/davidn/Pictures/Wallpapers/wallhaven-r2okx1.png"
+    path = "/home/davidn/Pictures/Wallpapers/Math/wallhaven-8gp1j1.png"
 
     [wallpaper.last]
-    path = "/home/davidn/Pictures/Wallpapers/wallhaven-r2okx1.png"
+    path = "/home/davidn/Pictures/Wallpapers/Math/wallhaven-8gp1j1.png"
 
     [wallpaper.monitors.HDMI-A-1]
-    path = "/home/davidn/Pictures/Wallpapers/wallhaven-r2okx1.png"
+    path = "/home/davidn/Pictures/Wallpapers/Math/wallhaven-8gp1j1.png"
 
     [wallpaper.monitors.eDP-1]
     path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0369.JPG"
@@ -335,6 +351,9 @@ title_scroll = "always"
 [widget.widget]
 config_badge = false
 hide_on_empty = true
+type = "yuuto/arch-updater:widget"
+
+[widget.widget_2]
 type = "yuuto/arch-updater:widget"
 
 [widget.workspaces]
