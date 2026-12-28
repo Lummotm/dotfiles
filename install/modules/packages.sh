@@ -56,7 +56,7 @@ pkg_add() {
 
   # 1. Instalar con yay (si falla o cancelas, no toca packages.txt)
   # --needed evita reinstalar paquetes que ya están instalados.
-  yay -S --needed "${pkgs[@]}" || return 1
+  yay --sudo pkexec -S --needed "${pkgs[@]}" || return 1
 
   # 2. Comprobar qué paquetes ya existen en alguna sección de packages.txt
   declare -A existing=()
@@ -120,7 +120,7 @@ pkg_del() {
   fi
 
   # 1. Desinstalar con yay -Rns (si falla o cancelas, no toca packages.txt)
-  yay -Rns "${pkgs[@]}" || return 1
+  yay --sudo pkexec -Rns "${pkgs[@]}" || return 1
 
   # 2. Quitar los paquetes eliminados de packages.txt
   local p
@@ -241,7 +241,7 @@ packages_sync() {
 
   # Nunca se confirma solo: con AUTOYES la respuesta por defecto es "no"
   if ask_yn "¿Eliminar estos ${#extras[@]} paquetes (y sus dependencias huérfanas)?" n; then
-    sudo pacman -Rns --noconfirm "${extras[@]}" || warning_log "No se pudieron eliminar todos (¿dependencias de otros paquetes?)"
+    pkexec /usr/bin/pacman -Rns --noconfirm "${extras[@]}" || warning_log "No se pudieron eliminar todos (¿dependencias de otros paquetes?)"
   else
     log "No se ha eliminado nada."
   fi
@@ -320,9 +320,8 @@ install_all_packages() {
   fi
 
   log "Instalando paquetes con yay (repos + AUR)..."
-  cleanup_wayland_session_files
   set +e
-  yay -S --needed --noconfirm --ask=4 \
+  yay --sudo pkexec -S --needed --noconfirm --ask=4 \
     --answerclean None --answerdiff None --answeredit None --answerupgrade None \
     "${valid_packages[@]}"
   local rc=$?
@@ -346,9 +345,41 @@ repair_keyring() {
   log "Keyrings reparados correctamente."
 }
 
+setup_pacman_polkit() {
+  local rule="$REPO_DIR/extra/49-arch-updater-pacman.rules"
+  local target="/etc/polkit-1/rules.d/49-arch-updater-pacman.rules"
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: instalaría $rule en $target"
+    return 0
+  fi
+  [[ -f "$rule" ]] || {
+    error_log "No existe la regla Polkit: $rule"
+    return 1
+  }
+  sudo install -Dm644 "$rule" "$target"
+  log "Regla Polkit de pacman instalada."
+}
+
+packages_update() {
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: pkexec pacman -Syu"
+    log "DRY RUN: yay -Sua"
+    return 0
+  fi
+
+  # pkexec muestra el diálogo Polkit y AUTH_ADMIN_KEEP evita repetirlo
+  # durante la misma ventana de autenticación.
+  pkexec /usr/bin/pacman -Syu || return 1
+  yay -Sua
+}
+
 # También puede usarse directamente para las operaciones frecuentes.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   case "${1:-}" in
+    update)
+      exec "$SCRIPT_DIR/../install.sh" --pkg-update
+      ;;
     add)
       shift
       exec "$SCRIPT_DIR/../install.sh" --pkg-add "$@"
@@ -370,7 +401,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
       exec "$SCRIPT_DIR/../install.sh" --packages
       ;;
     *)
-      echo "Uso: $0 {add|del|diff|sync|install} [paquetes...]" >&2
+      echo "Uso: $0 {add|del|diff|sync|keyring|update|install} [paquetes...]" >&2
       exit 1
       ;;
   esac

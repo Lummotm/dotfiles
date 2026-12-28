@@ -1,0 +1,11 @@
+/* Permite que arch-updater/pkg actualicen pacman con una sola autenticación.
+ * Solo aplica a sesiones locales activas de usuarios del grupo wheel.
+ */
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" &&
+        action.lookup("program") == "/usr/bin/pacman" &&
+        subject.active && subject.local &&
+        subject.isInGroup("wheel")) {
+        return polkit.Result.AUTH_ADMIN_KEEP;
+    }
+});

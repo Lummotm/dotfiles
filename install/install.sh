@@ -1086,6 +1086,7 @@ Instalación
 
 Paquetes
   --packages                 Instala/actualiza los paquetes de install/packages.txt
+  --pkg-update               Actualiza repos oficiales con Polkit y después AUR
   --packages-diff            Muestra paquetes instalados que no están en packages.txt
   --packages-sync            Instala lo que falta y elimina lo que no está (pide confirmación)
   --keyring                  Limpia y repara las claves de pacman (archlinux + cachyos)
@@ -1172,6 +1173,7 @@ full_install() {
   update_system_and_yay
   setup_dotfiles
   setup_git_config
+  setup_pacman_polkit
   install_all_packages
   setup_apply
   setup_resources
@@ -1302,7 +1304,7 @@ while [[ $# -gt 0 ]]; do
   --login)
     [[ " ${ACTIONS[*]} " == *" --login "* ]] || ACTIONS+=("--login")
     ;;
-  --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --keyring | --resources | \
+  --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --pkg-update | --keyring | --resources | \
     --audio | --gpu | --bluetooth | --sudoers | --hotspot | --printers | \
     --timers | --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd)
     if [[ "$1" == "--timers" ]]; then
@@ -1345,6 +1347,7 @@ for action in "${ACTIONS[@]}"; do
     detect_machine_type
     detect_gpu
     start_sudo_keepalive
+    setup_pacman_polkit
     install_all_packages
     ;;
   --packages-diff)
@@ -1357,6 +1360,10 @@ for action in "${ACTIONS[@]}"; do
     detect_gpu
     start_sudo_keepalive
     packages_sync
+    ;;
+  --pkg-update)
+    start_sudo_keepalive
+    packages_update
     ;;
   --keyring)
     start_sudo_keepalive

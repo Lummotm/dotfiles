@@ -31,6 +31,7 @@ abbr pkgrm   "~/dotfiles/install/modules/packages.sh del"
 abbr pkgdiff "~/dotfiles/install/modules/packages.sh diff"
 abbr pkgsync "~/dotfiles/install/modules/packages.sh sync"
 abbr pkgkey  "~/dotfiles/install/modules/packages.sh keyring"
+abbr pkgupdate "~/dotfiles/install/modules/packages.sh update"
 
 abbr update-grub "sudo grub-mkconfig -o /boot/grub/grub.cfg"
 
