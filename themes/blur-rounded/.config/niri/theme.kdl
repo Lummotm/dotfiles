@@ -3,7 +3,8 @@ window-rule {
   geometry-corner-radius 0
   draw-border-with-background false
   border {
-    width 2
+    off
+    width 1
   }
 }
 prefer-no-csd
@@ -11,8 +12,7 @@ prefer-no-csd
 // Noctalia theming
 // Place the regular wallpaper on the backdrop.
 layer-rule {
-  // match namespace="^noctalia-wallpaper"
-  // match namespace="^talis-desktop-experimental$"
+  match namespace="^noctalia-wallpaper"
   place-within-backdrop true
 }
 

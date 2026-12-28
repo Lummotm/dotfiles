@@ -54,7 +54,7 @@ layer-rule {
 }
 
 layer-rule {
-    // match namespace=""
+    match namespace="^noctalia-wallpaper"
     place-within-backdrop true
 }
 

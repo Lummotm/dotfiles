@@ -50,15 +50,25 @@ window-rule {
 
 }
 
-debug {
-  // Allows notification actions and window activation from Noctalia.
-  honor-xdg-activation-with-invalid-serial
-}
-
-
 window-rule {
   match title=r#"(?i)foliate"#
   open-floating true
   default-column-width { fixed 920; }
   default-window-height { fixed 960; }
+}
+
+window-rule {
+  match title=r#"(?i)Limusic Mini Player"#
+  open-floating true
+  border {
+    off
+  }
+}
+
+
+
+
+debug {
+  // Allows notification actions and window activation from Noctalia.
+  honor-xdg-activation-with-invalid-serial
 }

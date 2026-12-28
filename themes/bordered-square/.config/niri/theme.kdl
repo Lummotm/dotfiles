@@ -8,7 +8,7 @@ layout {
     }
     border {
         on
-        width 3
+        width 2
     }
 
     default-column-width { proportion 0.5; }
@@ -24,7 +24,7 @@ overview {
 
 
 layer-rule {
-    match namespace=""
+    match namespace="^noctalia-wallpaper"
     place-within-backdrop true
 }
 
