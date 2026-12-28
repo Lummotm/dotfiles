@@ -227,3 +227,5 @@ opencode
 picard
 luciole # new file manager
 jbig2enc
+proton-cachyos-slr
+brave-origin-bin

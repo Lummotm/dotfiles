@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -e
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 # ---------------------------------------------------------------------------
 # Configuración (todas se pueden sobrescribir desde el entorno)
@@ -75,52 +76,16 @@ STOW_REAL_DIRS=(
   ".local/bin"
 )
 
-# Timers de usuario y su estado por defecto. Los servicios viven en
-# system/.config/systemd/user/. El backup se activa por defecto; la rotación de
-# fondos no. Se pueden cambiar con --timer/--no-timer (o --timers para aplicar
-# esta selección por defecto).
-TIMER_KEYS=(restic-auto wallpaper-cycle)
-declare -A TIMER_DEFAULTS=(
-  [restic-auto]=on
-  [wallpaper-cycle]=off
-)
-declare -A TIMER_DESCRIPTIONS=(
-  [restic-auto]="Backup automático con restic"
-  [wallpaper-cycle]="Rotación automática de fondos"
-)
-declare -A TIMER_OVERRIDES=()
+TIMER_REQUESTS=()
 TIMER_APPLY_ALL=0
-
-timer_key_from_arg() {
-  local name="${1%.timer}"
-  if [[ "$name" == "all" ]]; then
-    printf '%s\n' all
-    return 0
-  fi
-  local key
-  for key in "${TIMER_KEYS[@]}"; do
-    if [[ "$key" == "$name" ]]; then
-      printf '%s\n' "$key"
-      return 0
-    fi
-  done
-  return 1
-}
-
-timer_available_list() {
-  local key list=()
-  for key in "${TIMER_KEYS[@]}"; do
-    list+=("$key")
-  done
-  printf '%s\n' "${list[*]}"
-}
 
 # ---------------------------------------------------------------------------
 # Logs
 # ---------------------------------------------------------------------------
 log() {
   echo -e "\n[$(date '+%H:%M:%S')] $1"
-  echo "[$(date '+%H:%M:%S')] $1" >>"$HOME/install_dotfiles.log"
+  mkdir -p "$HOME/.logs"
+  echo "[$(date '+%H:%M:%S')] $1" >>"$HOME/.logs/install_dotfiles.log"
 }
 
 error_log() {
@@ -360,365 +325,9 @@ update_system_and_yay() {
 }
 
 # ---------------------------------------------------------------------------
-# Paquetes (lista declarativa en install/packages.txt)
+# Paquetes (módulo en packages.sh)
 # ---------------------------------------------------------------------------
-
-# Imprime los paquetes de una sección de packages.txt, uno por línea
-read_pkg_section() {
-  awk -v sec="$1" '
-    /^[ \t]*\[/ { gsub(/[\[\] \t\r]/, ""); cur = $0; next }
-    cur == sec { sub(/#.*/, ""); for (i = 1; i <= NF; i++) print $i }
-  ' "$PACKAGES_FILE"
-}
-
-# Rellena el array global "packages" según máquina y GPU
-load_packages() {
-  if [[ ! -f "$PACKAGES_FILE" ]]; then
-    error_log "No existe $PACKAGES_FILE (ejecuta --dotfiles primero)"
-    return 1
-  fi
-
-  local sections=(core apps nvim de "$COMPOSITOR" printers) s
-  [[ "$gpu_type" == *amd* ]] && sections+=(amd)
-  [[ "$gpu_type" == *intel* ]] && sections+=(intel)
-  [[ "$gpu_type" == *nvidia* ]] && sections+=(nvidia)
-  [[ "$machine_type" == "laptop" ]] && sections+=(laptop)
-  # supergfxctl: solo portátiles con iGPU + Nvidia (sección [hybrid] en packages.txt)
-  if [[ "$machine_type" == "laptop" && "$gpu_type" == *nvidia* &&
-    ("$gpu_type" == *amd* || "$gpu_type" == *intel*) ]]; then
-    sections+=(hybrid)
-  fi
-
-  mapfile -t packages < <(for s in "${sections[@]}"; do read_pkg_section "$s"; done | sort -u)
-}
-
-# Imprime todos los paquetes de packages.txt, de cualquier sección (incluida [keep])
-read_pkg_all() {
-  awk '
-    /^[ \t]*\[/ { inside = 1; next }
-    inside { sub(/#.*/, ""); for (i = 1; i <= NF; i++) print $i }
-  ' "$PACKAGES_FILE"
-}
-
-# Instala paquetes con yay y los añade a la sección indicada de packages.txt si no existen
-pkg_add() {
-  local section="${1:-misc}"
-  shift
-  local pkgs=("$@")
-
-  if [[ ${#pkgs[@]} -eq 0 ]]; then
-    error_log "Debes indicar al menos un paquete para instalar."
-    return 1
-  fi
-
-  # 1. Instalar con yay (si falla o cancelas, no toca packages.txt)
-  yay -S "${pkgs[@]}" || return 1
-
-  # 2. Comprobar qué paquetes ya existen en alguna sección de packages.txt
-  declare -A existing=()
-  local p
-  while IFS= read -r p; do
-    [[ -n "$p" ]] && existing["$p"]=1
-  done < <(read_pkg_all)
-
-  local to_add=()
-  for p in "${pkgs[@]}"; do
-    if [[ -n "${existing[$p]:-}" ]]; then
-      log "'$p' ya estaba en packages.txt."
-    else
-      to_add+=("$p")
-    fi
-  done
-
-  [[ ${#to_add[@]} -eq 0 ]] && return 0
-
-  # 3. Si la sección no existe, crearla al final del archivo
-  if ! grep -Eq "^\[${section}\]" "$PACKAGES_FILE"; then
-    printf '\n[%s]\n' "$section" >>"$PACKAGES_FILE"
-  fi
-
-  # 4. Insertar paquetes nuevos al final de [section] (uno por línea)
-  local new_lines
-  new_lines=$(printf '%s\n' "${to_add[@]}")
-
-  awk -v sec="$section" -v block="$new_lines" '
-    BEGIN { in_sec = 0; inserted = 0 }
-    /^[[:space:]]*\[/ {
-      if (in_sec && !inserted) {
-        print block
-        inserted = 1
-      }
-      in_sec = ($0 ~ "^[[:space:]]*\\[" sec "\\][[:space:]]*$")
-    }
-    { print }
-    END {
-      if (in_sec && !inserted) print block
-    }
-  ' "$PACKAGES_FILE" >"${PACKAGES_FILE}.tmp" && mv "${PACKAGES_FILE}.tmp" "$PACKAGES_FILE"
-
-  for p in "${to_add[@]}"; do
-    log "Añadido '$p' a [$section] en packages.txt"
-  done
-}
-
-# Elimina paquetes con yay -Rns y los borra de packages.txt
-pkg_del() {
-  local pkgs=("$@")
-
-  if [[ ${#pkgs[@]} -eq 0 ]]; then
-    error_log "Debes indicar al menos un paquete para eliminar."
-    return 1
-  fi
-
-  if [[ ! -f "$PACKAGES_FILE" ]]; then
-    error_log "No existe $PACKAGES_FILE"
-    return 1
-  fi
-
-  # 1. Desinstalar con yay -Rns (si falla o cancelas, no toca packages.txt)
-  yay -Rns "${pkgs[@]}" || return 1
-
-  # 2. Quitar los paquetes eliminados de packages.txt
-  local p
-  for p in "${pkgs[@]}"; do
-    # Borra líneas que contengan solo ese paquete (con o sin espacios/comentario al final)
-    sed -i -E "/^[[:space:]]*${p}[[:space:]]*(#.*)?$/d" "$PACKAGES_FILE"
-    log "Eliminado '$p' de packages.txt (si figuraba allí)."
-  done
-}
-
-# Paquetes del sistema que NUNCA se tocan, aunque no estén en packages.txt.
-# Cada entrada es una regex (grep -E) que debe coincidir con el nombre completo.
-PROTECTED_PATTERNS=(
-  # Base y kernel
-  'base' 'base-devel' 'linux[a-z0-9_.+-]*' 'filesystem' 'systemd.*'
-  '.*-ucode' '.*-firmware'
-
-  # Arranque
-  'grub' 'grub-.*' 'efibootmgr' 'efitools' 'os-prober'
-
-  # Gestores de paquetes, sudo y distro
-  'sudo' 'pacman.*' 'yay.*' 'paru.*' 'cachyos-.*' 'rebuild-detector'
-
-  # Red
-  'networkmanager' 'netctl' 'inetutils' 'ethtool' 'nfs-utils' 'ntp' 'xl2tpd'
-
-  # Sistemas de ficheros y discos
-  '.*-progs' 'e2fsprogs' 'dosfstools' 'xfsprogs' 'jfsutils'
-  'dmraid' 'fsarchiver' 'hdparm' 'lsscsi' 'sg3_utils'
-
-  # Hardware y diagnóstico
-  'hwinfo' 'hwdetect' 'bluez-.*' 'switcheroo-control' 'haveged' 'accountsservice'
-
-  # Sesión
-  'greetd.*'
-
-  # Fuentes de sistema
-  'cantarell-fonts' 'awesome-terminal-fonts' 'noto-color-emoji.*'
-)
-PROTECTED_RE="^($(
-  IFS='|'
-  echo "${PROTECTED_PATTERNS[*]}"
-))$"
-
-# Imprime los paquetes instalados explícitamente que no están en packages.txt
-# (en ninguna sección) ni son protegidos
-packages_extras() {
-  [[ -f "$PACKAGES_FILE" ]] || {
-    error_log "No existe $PACKAGES_FILE"
-    return 1
-  }
-  comm -13 <(read_pkg_all | sort -u) <(pacman -Qqet | sort -u) | grep -Ev "$PROTECTED_RE" || true
-}
-
-# Imprime la lista de "Optional For" de un paquete instalado (vacío si ninguna)
-optional_for() {
-  LC_ALL=C pacman -Qi "$1" | awk '
-    /^Optional For/ { f = 1; sub(/^[^:]*: */, ""); line = $0; next }
-    f && /^ /       { gsub(/^ +/, ""); line = line " " $0; next }
-    f               { exit }
-    END             { if (line != "None") print line }'
-}
-
-packages_diff() {
-  log "Instalados explícitamente pero NO presentes en packages.txt:"
-  local pkg opt
-  while IFS= read -r pkg; do
-    opt=$(optional_for "$pkg")
-    if [[ -n "$opt" ]]; then
-      echo "$pkg  (opcional de: $opt)"
-    else
-      echo "$pkg"
-    fi
-  done < <(packages_extras)
-}
-
-# Instala lo que falta y ELIMINA lo que no está en packages.txt (pide confirmación)
-packages_sync() {
-  load_packages || return 1
-  if [[ ${#packages[@]} -eq 0 ]]; then
-    error_log "La lista de paquetes está vacía; se aborta para no borrar nada."
-    return 1
-  fi
-
-  install_all_packages || return 1
-
-  local extras=()
-  mapfile -t extras < <(packages_extras)
-  if [[ ${#extras[@]} -eq 0 ]]; then
-    log "Nada que eliminar: el sistema coincide con packages.txt."
-    return 0
-  fi
-
-  log "Paquetes a ELIMINAR (no están en packages.txt):"
-  printf '  - %s\n' "${extras[@]}"
-
-  # Simula -Rns para mostrar también las dependencias huérfanas que arrastraría
-  local full dragged=()
-  if full=$(pacman -Rsp --print-format '%n' "${extras[@]}" 2>&1); then
-    mapfile -t dragged < <(comm -13 \
-      <(printf '%s\n' "${extras[@]}" | sort -u) \
-      <(sort -u <<<"$full"))
-    if [[ ${#dragged[@]} -gt 0 ]]; then
-      log "Además se eliminarían estas dependencias huérfanas:"
-      printf '  - %s\n' "${dragged[@]}"
-    fi
-  else
-    warning_log "pacman no puede eliminar el conjunto tal cual:"
-    echo "$full"
-    log "No se elimina nada. Revisa los paquetes o añádelos a packages.txt."
-    return 0
-  fi
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: se eliminarían ${#extras[@]} paquetes con pacman -Rns"
-    return 0
-  fi
-
-  # Nunca se confirma solo: con AUTOYES la respuesta por defecto es "no"
-  if ask_yn "¿Eliminar estos ${#extras[@]} paquetes (y sus dependencias huérfanas)?" n; then
-    sudo pacman -Rns --noconfirm "${extras[@]}" || warning_log "No se pudieron eliminar todos (¿dependencias de otros paquetes?)"
-  else
-    log "No se ha eliminado nada."
-  fi
-}
-
-install_all_packages() {
-  if [[ "$DRY_RUN" == "y" && ! -f "$PACKAGES_FILE" ]]; then
-    log "DRY RUN: $PACKAGES_FILE aún no existe (el repo no está clonado)"
-    return 0
-  fi
-  load_packages || return 1
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Se instalarían ${#packages[@]} paquetes:"
-    printf '%s\n' "${packages[@]}" | while read -r pkg; do
-      log "  - $pkg"
-    done
-    return 0
-  fi
-
-  command -v yay &>/dev/null || {
-    error_log "yay no está instalado"
-    return 1
-  }
-
-  log "Validando disponibilidad de paquetes en repositorios y AUR..."
-  local valid_packages=() missing_packages=() not_in_repo=()
-  declare -A in_repo=()
-  local pkg
-
-  # 1) Repos oficiales: una sola lectura local, sin red
-  while IFS= read -r pkg; do in_repo["$pkg"]=1; done < <(pacman -Slq)
-
-  for pkg in "${packages[@]}"; do
-    if [[ -n "${in_repo[$pkg]:-}" ]]; then
-      valid_packages+=("$pkg")
-    else
-      not_in_repo+=("$pkg")
-    fi
-  done
-
-  # 2) AUR: una única petición con todos los que faltan
-  if [[ ${#not_in_repo[@]} -gt 0 ]]; then
-    local args=() resp
-    for pkg in "${not_in_repo[@]}"; do
-      args+=(--data-urlencode "arg[]=$pkg")
-    done
-
-    if resp=$(curl -fsS --max-time 20 "https://aur.archlinux.org/rpc/v5/info" "${args[@]}"); then
-      for pkg in "${not_in_repo[@]}"; do
-        if grep -q "\"Name\":\"$pkg\"" <<<"$resp"; then
-          valid_packages+=("$pkg")
-        else
-          missing_packages+=("$pkg")
-          warning_log "No se encontró el paquete '$pkg'. Se omitirá."
-        fi
-      done
-    else
-      warning_log "No se pudo consultar el AUR; se asume que los paquetes restantes existen."
-      valid_packages+=("${not_in_repo[@]}")
-    fi
-  fi
-
-  if [[ ${#missing_packages[@]} -gt 0 ]]; then
-    log "---------------------------------------------------"
-    log "PAQUETES NO ENCONTRADOS (revisión manual):"
-    for missing in "${missing_packages[@]}"; do
-      log " - $missing"
-    done
-    log "---------------------------------------------------"
-  fi
-
-  if [[ ${#valid_packages[@]} -eq 0 ]]; then
-    error_log "Ningún paquete válido para instalar."
-    return 1
-  fi
-
-  log "Instalando paquetes con yay (repos + AUR)..."
-  cleanup_wayland_session_files
-  set +e
-  yay -S --needed --noconfirm --ask=4 \
-    --answerclean None --answerdiff None --answeredit None --answerupgrade None \
-    "${valid_packages[@]}"
-  local rc=$?
-  set -e
-  [[ $rc -ne 0 ]] && warning_log "yay terminó con errores (código $rc). Revisa la salida."
-  return 0
-}
-
-cleanup_wayland_session_files() {
-  local compositor="${1:-$COMPOSITOR}"
-  local session_file="/usr/share/wayland-sessions/${compositor}.desktop"
-
-  if [[ -f "$session_file" ]] && ! pacman -Qo "$session_file" &>/dev/null; then
-    sudo rm -f "$session_file"
-  fi
-}
-
-install_compositor_packages() {
-  local compositor="${1:-$COMPOSITOR}"
-  local compositor_packages=()
-
-  mapfile -t compositor_packages < <(read_pkg_section "$compositor")
-  if [[ ${#compositor_packages[@]} -eq 0 ]]; then
-    error_log "No hay paquetes definidos para la sección [$compositor]"
-    return 1
-  fi
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Se instalarían los paquetes de [$compositor]: ${compositor_packages[*]}"
-    return 0
-  fi
-
-  cleanup_wayland_session_files "$compositor"
-  log "Instalando paquetes del compositor [$compositor]..."
-  sudo pacman -S --needed --noconfirm "${compositor_packages[@]}"
-
-  case "$compositor" in
-  niri) setup_noctalia_systemd_service ;;
-  esac
-}
+source "$SCRIPT_DIR/modules/packages.sh"
 
 setup_noctalia_systemd_service() {
   local service_source=""
@@ -751,68 +360,10 @@ setup_noctalia_systemd_service() {
 
 setup_user_timers() {
   local mode="${1:-}"
-  if [[ -z "$mode" ]]; then
-    if [[ "$TIMER_APPLY_ALL" == 1 ]]; then
-      mode=all
-    else
-      mode=overrides
-    fi
-  fi
-
-  local key unit desired has_changes=0
-  local keys=()
-
-  for key in "${TIMER_KEYS[@]}"; do
-    if [[ "$mode" == "all" || -v "TIMER_OVERRIDES[$key]" ]]; then
-      keys+=("$key")
-      has_changes=1
-    fi
-  done
-
-  if [[ "$has_changes" == 0 ]]; then
-    log "No hay timers de usuario que cambiar."
-    return 0
-  fi
-
-  log "Aplicando timers de usuario..."
-  if [[ "$DRY_RUN" == "y" ]]; then
-    for key in "${keys[@]}"; do
-      desired="${TIMER_OVERRIDES[$key]:-${TIMER_DEFAULTS[$key]}}"
-      if [[ "$desired" == "on" ]]; then
-        log "DRY RUN: systemctl --user enable ${key}.timer"
-      else
-        log "DRY RUN: systemctl --user disable y stop ${key}.timer"
-      fi
-    done
-    return 0
-  fi
-
-  systemctl --user daemon-reload ||
-    warning_log "No se pudo recargar systemd de usuario"
-
-  local graphical_active=0
-  if systemctl --user is-active --quiet graphical-session.target; then
-    graphical_active=1
-  fi
-
-  for key in "${keys[@]}"; do
-    unit="${key}.timer"
-    desired="${TIMER_OVERRIDES[$key]:-${TIMER_DEFAULTS[$key]}}"
-    if [[ "$desired" == "on" ]]; then
-      log "Activando $unit (${TIMER_DESCRIPTIONS[$key]})"
-      systemctl --user enable "$unit" 2>/dev/null ||
-        warning_log "No se pudo habilitar $unit"
-      # Si ya hay sesión gráfica activa, arrancarlo también ahora
-      if [[ "$graphical_active" == 1 ]]; then
-        systemctl --user start "$unit" 2>/dev/null ||
-          warning_log "No se pudo iniciar $unit"
-      fi
-    else
-      log "Desactivando $unit (${TIMER_DESCRIPTIONS[$key]})"
-      systemctl --user disable "$unit" 2>/dev/null || true
-      systemctl --user stop "$unit" 2>/dev/null || true
-    fi
-  done
+  local args=()
+  [[ "$mode" == "" ]] && mode="$([[ "$TIMER_APPLY_ALL" == 1 ]] && echo all || echo overrides)"
+  [[ "$mode" == all ]] || args+=("$mode")
+  "$SCRIPT_DIR/modules/timer.sh" apply "${args[@]}" "${TIMER_REQUESTS[@]}"
 }
 
 # ---------------------------------------------------------------------------
@@ -1537,6 +1088,7 @@ Paquetes
   --packages                 Instala/actualiza los paquetes de install/packages.txt
   --packages-diff            Muestra paquetes instalados que no están en packages.txt
   --packages-sync            Instala lo que falta y elimina lo que no está (pide confirmación)
+  --keyring                  Limpia y repara las claves de pacman (archlinux + cachyos)
   --pkg-add [--section=X] <paquetes...>   Instala y los añade a packages.txt (sección por defecto: misc)
   --pkg-del <paquetes...>    Desinstala y los quita de packages.txt
                              (--pkg-add y --pkg-del consumen el resto de argumentos)
@@ -1705,25 +1257,12 @@ while [[ $# -gt 0 ]]; do
       echo "Error: $1 requiere un nombre de timer (disponibles: $(timer_available_list) | all)" >&2
       exit 1
     fi
-    if ! timer_key="$(timer_key_from_arg "$2")"; then
-      echo "Error: timer desconocido: '$2' (disponibles: $(timer_available_list) | all)" >&2
+    timer_key="${2%.timer}"
+    if [[ "$timer_key" != all && "$timer_key" != restic-auto && "$timer_key" != wallpaper-cycle ]]; then
+      echo "Error: timer desconocido: '$2' (disponibles: restic-auto wallpaper-cycle | all)" >&2
       exit 1
     fi
-    if [[ "$timer_key" == "all" ]]; then
-      for timer_key_all in "${TIMER_KEYS[@]}"; do
-        if [[ "$1" == "--timer" ]]; then
-          TIMER_OVERRIDES["$timer_key_all"]=on
-        else
-          TIMER_OVERRIDES["$timer_key_all"]=off
-        fi
-      done
-    else
-      if [[ "$1" == "--timer" ]]; then
-        TIMER_OVERRIDES["$timer_key"]=on
-      else
-        TIMER_OVERRIDES["$timer_key"]=off
-      fi
-    fi
+    TIMER_REQUESTS+=("$timer_key=$([[ "$1" == "--timer" ]] && echo on || echo off)")
     [[ " ${ACTIONS[*]} " == *" --timers "* ]] || ACTIONS+=("--timers")
     shift 2
     continue
@@ -1763,7 +1302,7 @@ while [[ $# -gt 0 ]]; do
   --login)
     [[ " ${ACTIONS[*]} " == *" --login "* ]] || ACTIONS+=("--login")
     ;;
-  --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --resources | \
+  --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --keyring | --resources | \
     --audio | --gpu | --bluetooth | --sudoers | --hotspot | --printers | \
     --timers | --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd)
     if [[ "$1" == "--timers" ]]; then
@@ -1818,6 +1357,10 @@ for action in "${ACTIONS[@]}"; do
     detect_gpu
     start_sudo_keepalive
     packages_sync
+    ;;
+  --keyring)
+    start_sudo_keepalive
+    repair_keyring
     ;;
   --resources)
     setup_resources

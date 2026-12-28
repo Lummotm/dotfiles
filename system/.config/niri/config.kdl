@@ -50,7 +50,7 @@ cursor {
     xcursor-size 25
 }
 
-screenshot-path "~/Pictures/Screenshots/cap-%Y-%m-%d_%H-%M-%S.png"
+screenshot-path "~/Pictures/Screenshots/%Y-%m-%d_%H-%M-%S.png"
 
 hotkey-overlay {
     skip-at-startup

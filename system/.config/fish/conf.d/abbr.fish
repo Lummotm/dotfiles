@@ -26,8 +26,11 @@ abbr mg "media-grabber"
 abbr mount-user "sudo mount -o uid=$(id -u),gid=$(id -g),umask=000"
 
 abbr matlab "sudo systemctl start docker && distrobox enter  matlab -- clear && ~/.local/MATLAB/R2025b/bin/matlab -nodesktop"
-abbr yayi "~/dotfiles/install/install.sh --pkg-add --section=misc"
-abbr yayr "~/dotfiles/install/install.sh --pkg-del"
+abbr pkgadd  "~/dotfiles/install/modules/packages.sh add --section=misc"
+abbr pkgrm   "~/dotfiles/install/modules/packages.sh del"
+abbr pkgdiff "~/dotfiles/install/modules/packages.sh diff"
+abbr pkgsync "~/dotfiles/install/modules/packages.sh sync"
+abbr pkgkey  "~/dotfiles/install/modules/packages.sh keyring"
 
 abbr update-grub "sudo grub-mkconfig -o /boot/grub/grub.cfg"
 

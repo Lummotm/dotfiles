@@ -268,7 +268,8 @@ settings_window_translucent = true
 
     [shell.screenshot]
     confirm_region = true
-    directory = "/home/davidn/Pictures/Screenshots/archive"
+    directory = "/home/davidn/Pictures/Screenshots"
+    filename_pattern = "%Y-%m-%d_%H-%M-%S"
 
     [[shell.session.actions]]
     action = "shutdown"
