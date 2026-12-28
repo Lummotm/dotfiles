@@ -16,11 +16,6 @@ layout {
 
 }
 
-layer-rule {
-    match namespace="^noctalia-wallpaper"
-    place-within-backdrop true
-}
-
 overview {
     zoom 0.5
     workspace-shadow {
@@ -32,4 +27,5 @@ window-rule {
     geometry-corner-radius 10
     draw-border-with-background false
 }
+
 prefer-no-csd
