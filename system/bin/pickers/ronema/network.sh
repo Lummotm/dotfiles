@@ -29,7 +29,8 @@ CONFIG_LOADED=0
 
 log() {
   echo "[$(date '+%H:%M:%S')] $1"
-  echo "[$(date '+%H:%M:%S')] $1" >>"$HOME/logs/ronema.log"
+  mkdir -p "$HOME/.logs"
+  echo "[$(date '+%H:%M:%S')] $1" >>"$HOME/.logs/ronema.log"
 }
 
 function get_device_info_cached() {

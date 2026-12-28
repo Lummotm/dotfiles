@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 source "$HOME/bin/pickers/dependencies/core.sh"
 
-LOG_DIR="$HOME/logs"
+LOG_DIR="$HOME/.logs"
 LOG_FILE="$LOG_DIR/rofi_mount.log"
 HIDE_MOUNTED="false"
 NOTIFICATIONS="true"

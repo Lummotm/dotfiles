@@ -6,7 +6,7 @@ REPO="$HOME/mnt/Crucial_X9/Backups/restic-backups"
 DISK_MOUNT="$HOME/mnt/Crucial_X9"
 PASS_FILE="$HOME/.config/restic/pass"
 DEST="$HOME/restic-view"
-MOUNT_LOG="$HOME/.cache/restic-mount.log"
+MOUNT_LOG="$HOME/.logs/restic-mount.log"
 
 OPTIONS=(
   "Hacer backup"

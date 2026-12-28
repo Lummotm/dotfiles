@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 source "$HOME/bin/pickers/dependencies/core.sh"
 
-LOG_FILE="$HOME/logs/mount_canon.log"
+LOG_FILE="$HOME/.logs/mount_canon.log"
 DEST_DIR="$HOME/Pictures/Cámara"
 MOUNT_LINK="$HOME/mnt/CANON_DC"
 FLAG="$1"
@@ -34,7 +34,7 @@ esac
 
 DEVICE="$(blkid -L "CANON_DC")"
 
-mkdir -p "$HOME/logs"
+mkdir -p "$HOME/.logs"
 log() { echo "[$(date '+%H:%M:%S')] [CANON] $1" >>"$LOG_FILE"; }
 
 create_mount_link() {

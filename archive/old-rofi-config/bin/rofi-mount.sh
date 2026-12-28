@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 source "$HOME/.config/rofi/bin/dependencies/rofi-core.sh"
 
-LOG_DIR="$HOME/logs"
+LOG_DIR="$HOME/.logs"
 LOG_FILE="$LOG_DIR/romount.log"
 HIDE_MOUNTED="false"
 NOTIFICATIONS="true"

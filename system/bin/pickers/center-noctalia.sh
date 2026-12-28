@@ -8,7 +8,7 @@
 source "$HOME/bin/pickers/dependencies/core.sh"
 
 P="$HOME/bin/pickers"
-LOG_DIR="$HOME/logs"
+LOG_DIR="$HOME/.logs"
 LOG_FILE="$LOG_DIR/noctalia-pickers.log"
 mkdir -p "$LOG_DIR"
 

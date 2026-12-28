@@ -131,8 +131,8 @@ toggle_connection() {
     else
       notify-send " Bluetooth" "Error al conectar"
       date=$(date "+%s")
-      mkdir -p "$HOME/logs"
-      journalctl --unit=bluetooth -n 50 >"logs/bluetooth_error_$date.log"
+      mkdir -p "$HOME/.logs"
+      journalctl --unit=bluetooth -n 50 >"$HOME/.logs/bluetooth_error_$date.log"
     fi
   fi
   device_menu "$device"

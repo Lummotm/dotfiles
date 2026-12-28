@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-LOG="$HOME/logs/sync-repo.log"
+LOG="$HOME/.logs/sync-repo.log"
 mkdir -p "$(dirname "$LOG")"
 COMMIT_MESSAGE="Sync PC (Auto) $(date '+%Y-%m-%d %H:%M')"
 

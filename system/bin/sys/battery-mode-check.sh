@@ -3,7 +3,7 @@ source "$HOME/bin/pickers/dependencies/core.sh"
 
 # Timeout del picker (segundos), lo aplica core.sh
 PICKER_TIMEOUT=8
-LOG_FILE="$HOME/logs/noctalia-pickers.log"
+LOG_FILE="$HOME/.logs/noctalia-pickers.log"
 mkdir -p "$(dirname "$LOG_FILE")"
 
 log_debug() {

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
-LOG_FILE="$HOME/logs/mount_crucial.log"
+LOG_FILE="$HOME/.logs/mount_crucial.log"
 TARGET_UUID=$(sudo blkid -o value -s UUID "$(sudo blkid -L "CrucialX9" 2>/dev/null)" 2>/dev/null)
 MOUNT_POINT_NTFS="$HOME/mnt/Crucial_X9"
 MOUNT_POINT_EXT4="$HOME/mnt/Crucial_X9_ext4"
 
-mkdir -p "$HOME/logs"
+mkdir -p "$HOME/.logs"
 log() { echo "[$(date '+%H:%M:%S')] [CrucialX9] $1" >>"$LOG_FILE"; }
 notification() {
   [[ -x "$(command -v notify-send)" ]] && notify-send -r 99 -t 1000 -u low "$1" "$2" -i "${3:-drive-harddisk}"
