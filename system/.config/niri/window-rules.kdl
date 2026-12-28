@@ -13,10 +13,8 @@ window-rule {
   block-out-from "screencast"
 }
 
+// Open everything maximized
 window-rule {
-  // Kitty is launched with this stable app-id; the title can change during
-  // startup when RMPC takes over the terminal.
-  match app-id="rmpc"
   open-maximized true
 }
 

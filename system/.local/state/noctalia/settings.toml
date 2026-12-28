@@ -100,6 +100,7 @@ smart_auto_hide = true
 [hooks]
 battery_discharging = "/usr/local/bin/gpu-check"
 logging_out = "/usr/local/bin/gpu-check"
+rebooting = "~/bin/sys/0-pre-shutdown.sh"
 shutting_down = "~/bin/sys/0-pre-shutdown.sh"
 
 [keybinds]

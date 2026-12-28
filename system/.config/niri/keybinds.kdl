@@ -1,16 +1,19 @@
 // KEYBINDS
 binds {
+  // GENERAL
   Super+P hotkey-overlay-title="Ver atajos de teclado" { spawn-sh "~/.config/niri/bin/show_binds ~/dotfiles/system/.config/niri/keybinds.kdl"; }
   Super+Alt+P hotkey-overlay-title="Power on/off monitors" { spawn-sh "~/bin/sys/monitor-toggle.sh"; }
   Super+Tab { toggle-overview; }
   Alt+Tab { spawn-sh "noctalia msg window-switcher hold"; }
 
+  // APPLICATIONS
   Super+Alt+E hotkey-overlay-title="Launch file manager (Nautilus)" { spawn "luciole"; }
   Super+E hotkey-overlay-title="Launch file manager (Yazi)" { spawn "kitty" "--title=yazi" "-e" "yazi"; }
   Super+Q hotkey-overlay-title="Launch Tmux session" { spawn ".config/tmux/bin/tmux-launcher.sh" "kitty"; }
   Super+Alt+Q hotkey-overlay-title="Launch new terminal" { spawn "kitty"; }
-  Super+W hotkey-overlay-title="Launch Browser" { spawn "zen-browser"; }
+  Super+W hotkey-overlay-title="Launch Browser" { spawn "brave-origin"; }
 
+  // NOCTALIA
   Super+A hotkey-overlay-title="Control Center (Noctalia)" { 
     spawn "noctalia" "msg" "panel-toggle" "control-center"; 
   }
@@ -27,9 +30,10 @@ binds {
     spawn "noctalia" "msg" "panel-open" "control-center" "calendar";
   }
 
-
+  // SESSION
   Super+Shift+Alt+Q { quit; }
 
+  // LAUNCHERS AND PICKERS
   Super+R hotkey-overlay-title="Application launcher (Noctalia)" { 
     spawn "noctalia" "msg" "panel-toggle" "launcher"; 
   }
@@ -49,7 +53,7 @@ binds {
   Super+Shift+N hotkey-overlay-title="Document Manager" { spawn-sh "PICKER_ENGINE=noctalia ~/bin/pickers/document-opener.sh"; }
   Super+M hotkey-overlay-title="Music manager" { spawn-sh "PICKER_ENGINE=noctalia ~/bin/pickers/music.sh"; }
 
-
+  // WINDOWS
   Super+C { close-window; }
   Super+Alt+C { spawn "tmux" "kill-session"; }
   Super+Alt+Shift+C { spawn "tmux" "kill-server"; }
@@ -57,18 +61,22 @@ binds {
   Super+V hotkey-overlay-title="Toggle Floating Window (Centered)" { spawn "~/.config/niri/bin/resize_window" "centering"; }
   Super+Shift+V { switch-focus-between-floating-and-tiling; }
 
+  // WINDOW SIZING
   Super+Plus { spawn-sh "~/.config/niri/bin/resize_window horizontal +10%"; }
   Super+Minus { spawn-sh "~/.config/niri/bin/resize_window horizontal -10%"; }   
   Super+Shift+Plus { spawn-sh "~/.config/niri/bin/resize_window vertical +10%"; }
   Super+Shift+Minus { spawn-sh "~/.config/niri/bin/resize_window vertical -10%"; }   
 
+  // FOCUS
   Super+H { focus-column-left; }
   Super+J { focus-window-or-workspace-down; }
   Super+K { focus-window-or-workspace-up; }
   Super+L { focus-column-right; }
 
+  // LOCKSCREEN
   Super+Shift+L hotkey-overlay-title="Launch Lockscreen" {  spawn "noctalia" "msg" "session" "lock"; }
 
+  // MOVE WINDOWS
   Super+Alt+H { move-column-left; }
   Super+Alt+L { move-column-right; }
   Super+Alt+K { move-window-up; }
@@ -78,6 +86,7 @@ binds {
   Super+Period { consume-or-expel-window-right; }
   Super+S { switch-preset-column-width; }
 
+  // WORKSPACES: FOCUS
   Super+1 { focus-workspace 1;}
   Super+2 { focus-workspace 2;}
   Super+3 { focus-workspace 3; }
@@ -88,6 +97,7 @@ binds {
   Super+8 { focus-workspace 8; }
   Super+9 { focus-workspace 9; }
 
+  // WORKSPACES: MOVE WINDOW
   Super+Alt+1 { move-column-to-workspace 1;}
   Super+Alt+2 { move-column-to-workspace 2; }
   Super+Alt+3 { move-column-to-workspace 3; }
@@ -99,12 +109,15 @@ binds {
   Super+Alt+9 { move-column-to-workspace 9; }
   Super+Alt+0 { move-column-to-workspace 10; }
 
+  // WINDOW STATE
   Super+D { maximize-column; }
   Super+Shift+F hotkey-overlay-title="Toggle fullscreen" { fullscreen-window; }
 
+  // WORKSPACE SCROLLING
   Super+WheelScrollDown cooldown-ms=150 { focus-workspace-down; }
   Super+WheelScrollUp   cooldown-ms=1150 { focus-workspace-up; }
 
+  // AUDIO AND BRIGHTNESS
   XF86AudioRaiseVolume allow-when-locked=true hotkey-overlay-title="Volume up" { 
     spawn "noctalia" "msg" "volume-up"; 
   }
@@ -124,10 +137,14 @@ binds {
     spawn "noctalia" "msg" "brightness-down"; 
   }
 
+  // SCREENSHOT
   Print hotkey-overlay-title="Screenshot (fullscreen)" { spawn "noctalia" "msg" "screenshot-fullscreen" "--save-to-file"; }
   Super+Print hotkey-overlay-title="Screenshot (selected region)" { spawn "noctalia" "msg" "screenshot-region" "--save-to-file"; }
+
+  // KEYBOARD
   Super+Escape { toggle-keyboard-shortcuts-inhibit; }
 
+  // MEDIA
   XF86AudioPlay  { spawn "playerctl" "play-pause"; }
   XF86AudioPause { spawn "playerctl" "play-pause"; }
   XF86AudioNext { spawn "playerctl" "next"; }
