@@ -151,6 +151,8 @@ widget_order = [
         show_keyboard_layout = false
         show_login_button = false
         show_media = true
+        show_media_controls = true
+        show_password_reveal = true
         show_session_buttons = true
         show_unlock_hint = false
         show_weather = true
@@ -178,6 +180,8 @@ widget_order = [
         show_keyboard_layout = false
         show_login_button = false
         show_media = true
+        show_media_controls = true
+        show_password_reveal = true
         show_session_buttons = true
         show_unlock_hint = false
         show_weather = true
@@ -322,16 +326,16 @@ wallpaper_scheme = "m3-tonal-spot"
 directory = "/home/davidn/Pictures/Wallpapers"
 
     [wallpaper.default]
-    path = "/home/davidn/Pictures/Wallpapers/Space/space_wallhaven-k9gy7d.jpg"
+    path = "/home/davidn/Pictures/Wallpapers/ahmet-yuksek-vzMyih0r1fc-unsplash.jpg"
 
     [wallpaper.last]
-    path = "/home/davidn/Pictures/Wallpapers/Space/space_wallhaven-k9gy7d.jpg"
+    path = "/home/davidn/Pictures/Wallpapers/ahmet-yuksek-vzMyih0r1fc-unsplash.jpg"
 
     [wallpaper.monitors.HDMI-A-1]
-    path = "/home/davidn/Pictures/Wallpapers/Space/space_wallhaven-k9gy7d.jpg"
+    path = "/home/davidn/Pictures/Wallpapers/ahmet-yuksek-vzMyih0r1fc-unsplash.jpg"
 
     [wallpaper.monitors.eDP-1]
-    path = "/home/davidn/Pictures/Wallpapers/Fotos/Fotos_IMG_0369.JPG"
+    path = "/home/davidn/Pictures/Wallpapers/wallhaven-r2okx1.png"
 
 [widget.bar]
 type = "noctalia/timer:bar"
