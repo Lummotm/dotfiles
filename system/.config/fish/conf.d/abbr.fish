@@ -34,6 +34,13 @@ abbr pkgsync "~/dotfiles/install/modules/packages.sh sync"
 abbr pkgkey  "~/dotfiles/install/modules/packages.sh keyring"
 abbr pkgupdate "~/dotfiles/install/modules/packages.sh update"
 
+abbr svcapply   "~/dotfiles/install/modules/services.sh apply"
+abbr svcstatus  "~/dotfiles/install/modules/services.sh status"
+abbr portsapply "~/dotfiles/install/modules/ports.sh apply"
+abbr portsstatus "~/dotfiles/install/modules/ports.sh status"
+abbr netapply   "~/dotfiles/install/modules/network.sh apply"
+abbr netstatus  "~/dotfiles/install/modules/network.sh status"
+
 abbr update-grub "sudo grub-mkconfig -o /boot/grub/grub.cfg"
 
 

@@ -216,43 +216,10 @@ detect_gpu() {
 # ---------------------------------------------------------------------------
 # Utilidades
 # ---------------------------------------------------------------------------
-service_install() {
-  local service="$1"
-  local flag="${2:-}"
-  local cmd="sudo systemctl"
-  [[ "$flag" == "--user" ]] && cmd="systemctl --user"
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: $cmd enable --now $service"
-    return 0
-  fi
-
-  $cmd enable --now "$service" 2>/dev/null || warning_log "No se pudo habilitar $service"
-}
-
-# Reinicia una vez el controlador Bluetooth después de arrancar y lo deja
-# apagado. Algunos adaptadores MediaTek combo conservan un estado BR/EDR
-# inválido al cambiar desde Windows a Linux aunque Windows se haya apagado
-# completamente.
-setup_bluetooth_recover() {
-  local script="$REPO_DIR/extra/bin/bluetooth-recover"
-  local unit="$REPO_DIR/extra/systemd/bluetooth-recover.service"
-
-  if [[ ! -f "$script" || ! -f "$unit" ]]; then
-    warning_log "No se encuentran los archivos de recuperación Bluetooth"
-    return 0
-  fi
-
-  sudo install -Dm755 "$script" /usr/local/bin/bluetooth-recover
-  sudo install -Dm644 "$unit" /etc/systemd/system/bluetooth-recover.service
-  sudo systemctl daemon-reload
-  service_install bluetooth-recover.service
-}
-
-setup_bluetooth() {
-  service_install bluetooth
-  setup_bluetooth_recover
-}
+source "$SCRIPT_DIR/modules/services.sh"
+source "$SCRIPT_DIR/modules/network.sh"
+source "$SCRIPT_DIR/modules/ports.sh"
+source "$SCRIPT_DIR/modules/binaries.sh"
 
 # Pide sudo una vez y mantiene el ticket vivo durante la instalación
 start_sudo_keepalive() {
@@ -370,6 +337,10 @@ remove_inactive_compositor_packages() {
     [[ "$old" == "$active" ]] && continue
     mapfile -t packages < <(read_pkg_section "$old")
     installed=()
+    # hyprpm depende de hyprland: debe quitarse antes que el compositor.
+    if [[ "$old" == "hyprland" ]] && pacman -Q hyprpm &>/dev/null; then
+      installed+=(hyprpm)
+    fi
     for package in "${packages[@]}"; do
       pacman -Q "$package" &>/dev/null && installed+=("$package")
     done
@@ -386,56 +357,51 @@ remove_inactive_compositor_packages() {
 }
 
 disable_hyprland_extras() {
-  if ! command -v hyprpm &>/dev/null; then
+  local package has_changes=0
+  local -a installed=()
+  # hyprpm depende de hyprland: se quita primero para evitar romper pacman.
+  for package in hyprpm hyprland xdg-desktop-portal-hyprland; do
+    if pacman -Q "$package" &>/dev/null; then
+      installed+=("$package")
+      has_changes=1
+    fi
+  done
+  if [[ -d /var/cache/hyprpm || -d "$HOME/.cache/hyprpm" ]]; then has_changes=1; fi
+  if [[ -n "${XDG_RUNTIME_DIR:-}" && -d "$XDG_RUNTIME_DIR/hyprpm" ]]; then has_changes=1; fi
+  # Ojo: no tocar hyprland-session.target. Esa unidad tiene
+  # PropagatesStopTo=graphical-session.target y pararla cierra la sesión
+  # gráfica activa (niri incluido) aunque se esté limpiando Hyprland.
+  if [[ "$has_changes" == 0 ]]; then
     return 0
   fi
 
   if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Se desactivarían los plugins de hyprpm y se quitarían restos de Hyprland"
+    if [[ -n "$(command -v hyprpm || true)" ]]; then
+      log "DRY RUN: Se desactivarían los plugins de hyprpm"
+    fi
+    if [[ ${#installed[@]} -gt 0 ]]; then
+      log "DRY RUN: Se quitarían restos de Hyprland: ${installed[*]}"
+    fi
+    log "DRY RUN: Limpiando cachés de Hyprland"
     return 0
   fi
 
   log "Desactivando plugins de hyprpm y limpiando restos de Hyprland..."
-  hyprpm disable "*" &>/dev/null || true
-
-  for package in hyprland xdg-desktop-portal-hyprland; do
-    pacman -Q "$package" &>/dev/null &&
-      sudo pacman -R --noconfirm "$package" ||
-      warning_log "No se pudo quitar $package"
-  done
-
-  sudo rm -rf /var/cache/hyprpm "$HOME/.cache/hyprpm" 2>/dev/null || true
-  [[ -n "${XDG_RUNTIME_DIR:-}" ]] && rm -rf "$XDG_RUNTIME_DIR/hyprpm" 2>/dev/null || true
-  systemctl --user disable --now hyprland-session.target &>/dev/null || true
-}
-
-setup_noctalia_systemd_service() {
-  local service_source=""
-  local service_target="$HOME/.config/systemd/user/noctalia.service"
-
-  for candidate in \
-    /usr/share/noctalia/assets/noctalia.service \
-    /usr/local/share/noctalia/assets/noctalia.service \
-    "$HOME/.local/share/noctalia/assets/noctalia.service"; do
-    if [[ -f "$candidate" ]]; then
-      service_source="$candidate"
-      break
-    fi
-  done
-
-  if [[ -z "$service_source" ]]; then
-    warning_log "No se encontró el servicio systemd de Noctalia; se omite su configuración."
-    return 0
+  if command -v hyprpm &>/dev/null; then
+    hyprpm disable "*" &>/dev/null || true
   fi
 
-  log "Configurando Noctalia como servicio systemd de usuario para Niri..."
-  mkdir -p "$(dirname "$service_target")"
-  sed '/^[[:space:]]*# WantedBy=niri\.service[[:space:]]*$/s/^[[:space:]]*# //' \
-    "$service_source" >"$service_target"
+  if [[ ${#installed[@]} -gt 0 ]]; then
+    sudo pacman -R --noconfirm "${installed[@]}" ||
+      warning_log "No se pudieron quitar algunos paquetes de Hyprland"
+  fi
 
-  systemctl --user daemon-reload
-  systemctl --user enable noctalia.service ||
-    warning_log "No se pudo habilitar noctalia.service en el gestor systemd de usuario."
+  if [[ -d /var/cache/hyprpm || -d "$HOME/.cache/hyprpm" ]]; then
+    sudo rm -rf /var/cache/hyprpm "$HOME/.cache/hyprpm" 2>/dev/null || true
+  fi
+  if [[ -n "${XDG_RUNTIME_DIR:-}" && -d "$XDG_RUNTIME_DIR/hyprpm" ]]; then
+    rm -rf "$XDG_RUNTIME_DIR/hyprpm" 2>/dev/null || true
+  fi
 }
 
 setup_user_timers() {
@@ -499,8 +465,6 @@ update_repo_tracking() {
 }
 
 ensure_real_dirs() {
-  log "Creando carpetas reales para evitar el plegado de stow..."
-
   local dirs=("${STOW_REAL_DIRS[@]}") f
   # Las carpetas de los archivos generados por temas también deben ser reales
   for f in "${TRACKED_FILES[@]}"; do
@@ -508,7 +472,7 @@ ensure_real_dirs() {
     dirs+=("$(dirname "$f")")
   done
 
-  local d part cur
+  local d part cur changed=0
   local -a parts
   while IFS= read -r d; do
     cur="$HOME"
@@ -518,29 +482,51 @@ ensure_real_dirs() {
       # Un symlink al repo (stow plegado de antes) se sustituye por carpeta real
       if [[ -L "$cur" && "$(readlink "$cur")" == *dotfiles/* ]]; then
         rm -f "$cur"
+        changed=1
       fi
-      [[ -d "$cur" ]] || mkdir -p "$cur"
+      if [[ ! -d "$cur" ]]; then
+        mkdir -p "$cur"
+        changed=1
+      fi
     done
   done < <(printf '%s\n' "${dirs[@]}" | sort -u)
 
   # Limpia symlinks rotos de ejecuciones anteriores
-  find "$HOME/.local/share" -xtype l -delete 2>/dev/null || true
+  local broken
+  broken="$(find "$HOME/.local/share" -xtype l -print -delete 2>/dev/null || true)"
+  if [[ -n "$broken" ]]; then changed=1; fi
+  if [[ "$changed" == 1 ]]; then
+    log "Carpetas reales preparadas."
+  fi
+}
+
+theme_is_applied() {
+  local theme="$1"
+  local base="$REPO_DIR/themes/$theme/.config"
+  local current manifest expected rel src dst
+  [[ -d "$base" ]] || return 1
+  [[ -f "$HOME/.cache/theme-selector/current" && -f "$HOME/.cache/theme-selector/manifest" ]] || return 1
+  current="$(cat "$HOME/.cache/theme-selector/current" 2>/dev/null || true)"
+  [[ "$current" == "$theme" ]] || return 1
+  expected="$(find "$base" -type f -printf '%P\n' | LC_ALL=C sort)"
+  manifest="$(LC_ALL=C sort "$HOME/.cache/theme-selector/manifest" 2>/dev/null || true)"
+  [[ "$manifest" == "$expected" ]] || return 1
+  while IFS= read -r rel; do
+    [[ -z "$rel" ]] && continue
+    src="$base/$rel"
+    dst="$HOME/.config/$rel"
+    [[ -L "$dst" && "$(readlink "$dst")" == "$src" ]] || return 1
+  done <<<"$expected"
+  return 0
 }
 
 setup_apply() {
   local theme="${THEME_NAME:-blur-rounded}"
-  log "Aplicando dotfiles comunes y tema $theme..."
+  local changed=0
 
   if [[ "$COMPOSITOR" != "hyprland" ]]; then
     disable_hyprland_extras
     remove_inactive_compositor_packages "$COMPOSITOR"
-  fi
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Creando carpetas reales para stow"
-    log "DRY RUN: Marcando archivos de tema como skip-worktree"
-    log "DRY RUN: Enlazando system con stow y aplicando tema $theme"
-    return 0
   fi
 
   if [ ! -d "$REPO_DIR/system" ]; then
@@ -548,19 +534,68 @@ setup_apply() {
     return 1
   fi
 
+  local src_mime="$REPO_DIR/extra/mimeapps.list" dst_mime="$HOME/.config/mimeapps.list"
+  local src_bashrc="$REPO_DIR/extra/bashrc" dst_bashrc="$HOME/.bashrc"
+
+  if [[ -f "$src_mime" ]] && ! cmp -s "$src_mime" "$dst_mime" 2>/dev/null; then
+    if [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: cp $src_mime $dst_mime"
+    else
+      mkdir -p "$HOME/.config"
+      cp "$src_mime" "$dst_mime"
+      changed=1
+    fi
+  fi
+
+  if ! cmp -s "$src_bashrc" "$dst_bashrc" 2>/dev/null; then
+    if [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: cp $src_bashrc $dst_bashrc"
+    else
+      cp "$src_bashrc" "$dst_bashrc"
+      changed=1
+    fi
+  fi
+
+  local stow_args=(--target="$HOME" --ignore='opencode\.desktop' -S system)
+  local stow_pending=0
+  if [[ -n "$(stow -n -v "${stow_args[@]}" 2>/dev/null || true)" ]]; then
+    stow_pending=1
+  fi
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: Creando carpetas reales para stow"
+    log "DRY RUN: Marcando archivos de tema como skip-worktree"
+    if [[ "$stow_pending" == 1 ]]; then
+      log "DRY RUN: Enlazando system con stow"
+    else
+      log "Los enlaces de stow ya están en el estado deseado."
+    fi
+    if theme_is_applied "$theme"; then
+      log "El tema $theme ya está aplicado."
+    else
+      log "DRY RUN: Aplicando tema $theme"
+    fi
+    return 0
+  fi
+
+  if [[ "$changed" == 1 ]]; then
+    log "Dotfiles comunes actualizados."
+  fi
+
   cd "$REPO_DIR" || return 1
-
   update_repo_tracking --untrack
-
-  [ -f extra/mimeapps.list ] && cp extra/mimeapps.list "$HOME/.config/mimeapps.list"
-  cp extra/bashrc "$HOME/.bashrc"
 
   mkdir -p "$HOME/.config" "$HOME/.themes" "$HOME/temp"
   ensure_real_dirs
 
-  if ! stow --target="$HOME" --ignore='opencode\.desktop' -S system; then
-    error_log "Falló stow de system"
-    return 1
+  if [[ "$stow_pending" == 1 ]]; then
+    log "Enlazando system con stow..."
+    if ! stow "${stow_args[@]}"; then
+      error_log "Falló stow de system"
+      return 1
+    fi
+  else
+    log "Los enlaces de stow ya están en el estado deseado."
   fi
 
   local selector="$REPO_DIR/system/bin/ui/theme-selector.sh"
@@ -569,24 +604,70 @@ setup_apply() {
     return 1
   fi
 
-  log "Aplicando tema: $theme"
-  if ! "$selector" --theme "$theme"; then
-    error_log "No se pudo aplicar el tema $theme"
+  if theme_is_applied "$theme"; then
+    log "El tema $theme ya está aplicado."
+  else
+    log "Aplicando tema: $theme"
+    if ! "$selector" --theme "$theme"; then
+      error_log "No se pudo aplicar el tema $theme"
+    fi
   fi
 }
 
+_resources_paths_present() {
+  local zip="$1" path dest
+  while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    case "$path" in
+    fonts/*) dest="$HOME/.local/share/fonts/${path#fonts/}" ;;
+    icons/*) dest="$HOME/.local/share/icons/${path#icons/}" ;;
+    themes/*) dest="$HOME/.themes/${path#themes/}" ;;
+    *) continue ;;
+    esac
+    [[ -e "$dest" ]] || return 1
+  done < <(7z l -slt "$zip" 2>/dev/null | awk -F' = ' '/^Path = / { p = $2; if (p ~ /^(fonts|icons|themes)\/[^\/]+$/) print p }')
+  return 0
+}
+
 setup_resources() {
-  log "Extrayendo fuentes, iconos y temas desde resources.7z..."
   local zip="$REPO_DIR/extra/resources.7z"
   local tmp="/tmp/dotfiles_resources"
+  local stamp="$HOME/.cache/dotfiles-resources.stamp"
 
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Extrayendo $zip"
+  if [[ ! -f "$zip" ]]; then
+    warning_log "No existe $zip. Se omite la extracción de recursos."
     return 0
   fi
 
-  if [ ! -f "$zip" ]; then
-    warning_log "No existe $zip. Se omite la extracción de recursos."
+  local zip_sig stamp_value=""
+  zip_sig="$(stat -c '%s:%Y' "$zip" 2>/dev/null || true)"
+  if [[ -f "$stamp" ]]; then
+    stamp_value="$(cat "$stamp" 2>/dev/null || true)"
+  fi
+  if [[ -n "$zip_sig" && "$stamp_value" == "$zip_sig" ]] &&
+    [[ -d "$HOME/.local/share/fonts" && -d "$HOME/.local/share/icons" && -d "$HOME/.themes" ]]; then
+    if [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: Los recursos ya están extraídos; se omite."
+    else
+      log "Los recursos ya están extraídos; se omite."
+    fi
+    return 0
+  fi
+
+  # Sin stamp (por ejemplo tras actualizar el script), detecta si ya se extrajo.
+  if [[ -z "$stamp_value" ]] && _resources_paths_present "$zip"; then
+    if [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: Los recursos ya están extraídos; se omite."
+    else
+      mkdir -p "$(dirname "$stamp")"
+      printf '%s\n' "$zip_sig" >"$stamp"
+      log "Los recursos ya están extraídos; se omite."
+    fi
+    return 0
+  fi
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: Extrayendo $zip"
     return 0
   fi
 
@@ -594,16 +675,31 @@ setup_resources() {
   7z x "$zip" -o"$tmp" -aoa >/dev/null
 
   mkdir -p "$HOME/.local/share/fonts" "$HOME/.local/share/icons" \
-    "$HOME/.themes" "$HOME/Pictures/Wallpapers"
-  [ -d "$tmp/fonts" ] && rsync -au "$tmp/fonts/" "$HOME/.local/share/fonts/"
-  [ -d "$tmp/icons" ] && rsync -au "$tmp/icons/" "$HOME/.local/share/icons/"
-  [ -d "$tmp/themes" ] && rsync -au "$tmp/themes/" "$HOME/.themes/"
-  [ -d "$tmp/Wallpapers" ] && rsync -au "$tmp/Wallpapers/" "$HOME/Pictures/Wallpapers/"
+    "$HOME/.themes"
+  local changed=0 out
+  if [ -d "$tmp/fonts" ]; then
+    out=$(rsync -aui --out-format='%n' "$tmp/fonts/" "$HOME/.local/share/fonts/" 2>/dev/null || true)
+    if [[ -n "$out" ]]; then changed=1; fi
+  fi
+  if [ -d "$tmp/icons" ]; then
+    out=$(rsync -aui --out-format='%n' "$tmp/icons/" "$HOME/.local/share/icons/" 2>/dev/null || true)
+    if [[ -n "$out" ]]; then changed=1; fi
+  fi
+  if [ -d "$tmp/themes" ]; then
+    out=$(rsync -aui --out-format='%n' "$tmp/themes/" "$HOME/.themes/" 2>/dev/null || true)
+    if [[ -n "$out" ]]; then changed=1; fi
+  fi
 
   rm -rf "$tmp"
-  fc-cache -f >/dev/null
-  update-desktop-database "$HOME/.local/share/applications/" >/dev/null 2>&1 || true
-  log "Recursos extraídos."
+  mkdir -p "$(dirname "$stamp")"
+  printf '%s\n' "$zip_sig" >"$stamp"
+  if [[ "$changed" == 1 ]]; then
+    fc-cache -f >/dev/null
+    update-desktop-database "$HOME/.local/share/applications/" >/dev/null 2>&1 || true
+    log "Recursos extraídos y actualizados."
+  else
+    log "Los recursos ya estaban actualizados."
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -612,133 +708,97 @@ setup_resources() {
 setup_audio() {
   log "Aplicando exclusión de Discord en audio."
 
+  local src="$REPO_DIR/extra/10-adjustQuirkRules.conf"
+  local dst="/etc/pipewire/pipewire-pulse.d/10-adjustQuirkRules.conf"
+
+  if system_file_matches "$src" "$dst" 644; then
+    log "La exclusión de audio ya está configurada."
+    return 0
+  fi
+
   if [[ "$DRY_RUN" == "y" ]]; then
     log "DRY RUN: Copiando 10-adjustQuirkRules.conf a /etc/pipewire/pipewire-pulse.d/"
     log "DRY RUN: Reiniciando pipewire, pipewire-pulse y wireplumber"
     return 0
   fi
 
-  local TARGET_DIR="/etc/pipewire/pipewire-pulse.d"
-  sudo mkdir -p "$TARGET_DIR"
-  if sudo cp "$REPO_DIR/extra/10-adjustQuirkRules.conf" "$TARGET_DIR/10-adjustQuirkRules.conf"; then
+  if sudo install -Dm644 "$src" "$dst"; then
     systemctl --user restart pipewire pipewire-pulse wireplumber || warning_log "No se pudo reiniciar pipewire"
   else
     error_log "No se pudo configurar la exclusión de audio para Discord"
   fi
 }
 
-setup_mpd_service() {
-  log "Configurando MPD..."
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Creando directorios de MPD y habilitando el servicio (user)"
-    return 0
-  fi
-
-  if mkdir -p ~/.config/mpd/playlists ~/.local/state/mpd; then
-    chmod 755 ~/.config/mpd ~/.local/state/mpd
-    [ -d ~/Music ] && chmod 755 ~/Music
-    service_install mpd --user
-  else
-    error_log "No se pudieron crear los directorios de MPD"
-  fi
-}
-
-setup_keyd_service() {
-  log "Configurando keyd..."
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Copiando configuración de keyd y habilitando el servicio"
-    return 0
-  fi
-
-  local src="$REPO_DIR/extra/keyd/default.conf"
-  if [ -f "$src" ]; then
-    if sudo mkdir -p /etc/keyd && sudo cp "$src" /etc/keyd/default.conf; then
-      service_install keyd
-    else
-      error_log "No se pudo copiar la configuración de keyd"
-    fi
-  else
-    warning_log "No se encontró la configuración de keyd en $src"
-  fi
-}
-
 setup_fish_shell() {
   log "Configurando Fish..."
+
+  local current
+  current=$(getent passwd "$USER" | cut -d: -f7)
+  if [ "$current" = "/usr/bin/fish" ]; then
+    log "La shell por defecto ya es Fish."
+    return 0
+  fi
 
   if [[ "$DRY_RUN" == "y" ]]; then
     log "DRY RUN: Cambiando shell por defecto a /usr/bin/fish"
     return 0
   fi
 
-  local current
-  current=$(getent passwd "$USER" | cut -d: -f7)
-  if [ "$current" != "/usr/bin/fish" ]; then
-    sudo chsh -s /usr/bin/fish "$USER" || error_log "No se pudo cambiar la shell a Fish"
-  fi
-}
-
-setup_printers() {
-  log "Configurando CUPS..."
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Habilitando cups.socket"
-    return 0
-  fi
-
-  service_install cups.socket
+  sudo chsh -s /usr/bin/fish "$USER" || error_log "No se pudo cambiar la shell a Fish"
 }
 
 setup_sysctl_gaming() {
   log "Optimizando sysctl para gaming (vm.max_map_count)..."
 
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Copiando 80-gamecompatibility.conf a /etc/sysctl.d/"
+  local target="/etc/sysctl.d/80-gamecompatibility.conf"
+  local desired="vm.max_map_count = 2147483642"
+  local current_file="" current_value need_write=0 need_apply=0
+  if [[ -r "$target" ]]; then
+    current_file="$(cat "$target" 2>/dev/null || true)"
+  fi
+  current_value="$(sysctl -n vm.max_map_count 2>/dev/null || true)"
+  if [[ "$current_file" != "$desired" ]]; then need_write=1; fi
+  if [[ "$current_value" != "2147483642" ]]; then need_apply=1; fi
+
+  if [[ "$need_write" == 0 && "$need_apply" == 0 ]]; then
+    log "sysctl de gaming ya está en el estado deseado."
     return 0
   fi
 
-  echo "vm.max_map_count = 2147483642" | sudo tee /etc/sysctl.d/80-gamecompatibility.conf >/dev/null
-  sudo sysctl --system >/dev/null
-}
-
-setup_custom_dns() {
-  log "Instalando reglas de DNS personalizadas."
-
   if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Escribiendo /etc/systemd/resolved.conf.d/dns_servers.conf"
+    if [[ "$need_write" == 1 ]]; then
+      log "DRY RUN: Copiando 80-gamecompatibility.conf a /etc/sysctl.d/"
+    fi
+    if [[ "$need_apply" == 1 ]]; then
+      log "DRY RUN: sudo sysctl --system"
+    fi
     return 0
   fi
 
-  sudo mkdir -p /etc/systemd/resolved.conf.d
-  sudo tee /etc/systemd/resolved.conf.d/dns_servers.conf >/dev/null <<EOF
-[Resolve]
-DNS=1.1.1.1 1.0.0.1 2606:4700:4700::1111 2606:4700:4700::1001
-FallbackDNS=8.8.8.8 8.8.4.4
-DNSOverTLS=opportunistic
-EOF
-
-  sudo systemctl restart systemd-resolved
-  sudo resolvectl flush-caches
+  if [[ "$need_write" == 1 ]]; then
+    echo "$desired" | sudo tee "$target" >/dev/null
+  fi
+  if [[ "$need_apply" == 1 ]]; then
+    sudo sysctl --system >/dev/null
+  fi
 }
 
 setup_sudoers() {
   log "Configurando reglas sudoers..."
 
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Copiando custom-rules a /etc/sudoers.d/"
-    if [[ "$machine_type" == "laptop" ]]; then
-      log "DRY RUN: Copiando laptop-rules a /etc/sudoers.d/"
-    fi
-    return 0
-  fi
-
+  local changed=0 pending=0
   if [ -f "$REPO_DIR/extra/sudoers/custom-rules" ]; then
     local custom_rules="/tmp/dotfiles-custom-rules"
+    local custom_dst="/etc/sudoers.d/custom-rules"
     sed "s/^davidn[[:space:]]/$USER /" "$REPO_DIR/extra/sudoers/custom-rules" >"$custom_rules"
-    if sudo visudo -cf "$custom_rules" &>/dev/null; then
-      sudo cp "$custom_rules" /etc/sudoers.d/custom-rules
-      sudo chmod 440 /etc/sudoers.d/custom-rules
+    if system_file_matches "$custom_rules" "$custom_dst" 440; then
+      :
+    elif [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: Copiando custom-rules a /etc/sudoers.d/"
+      pending=1
+    elif sudo visudo -cf "$custom_rules" &>/dev/null; then
+      sudo install -Dm440 "$custom_rules" "$custom_dst"
+      changed=1
     else
       error_log "Errores de sintaxis en custom-rules"
     fi
@@ -746,6 +806,7 @@ setup_sudoers() {
 
   if [[ "$machine_type" == "laptop" && -f "$REPO_DIR/extra/sudoers/laptop-rules" ]]; then
     local laptop_rules="/tmp/dotfiles-laptop-rules"
+    local laptop_dst="/etc/sudoers.d/laptop-rules"
     local battery_threshold
     local -a laptop_sed_args
     battery_threshold=$(find /sys/class/power_supply -maxdepth 2 -type f \
@@ -754,23 +815,28 @@ setup_sudoers() {
     [[ -n "$battery_threshold" ]] &&
       laptop_sed_args+=(-e "s#/sys/class/power_supply/BAT0/charge_control_end_threshold#$battery_threshold#")
     sed "${laptop_sed_args[@]}" "$REPO_DIR/extra/sudoers/laptop-rules" >"$laptop_rules"
-    if sudo visudo -cf "$laptop_rules" &>/dev/null; then
-      sudo cp "$laptop_rules" /etc/sudoers.d/laptop-rules
-      sudo chmod 440 /etc/sudoers.d/laptop-rules
+    if system_file_matches "$laptop_rules" "$laptop_dst" 440; then
+      :
+    elif [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: Copiando laptop-rules a /etc/sudoers.d/"
+      pending=1
+    elif sudo visudo -cf "$laptop_rules" &>/dev/null; then
+      sudo install -Dm440 "$laptop_rules" "$laptop_dst"
+      changed=1
     else
       error_log "Errores de sintaxis en laptop-rules"
     fi
+  fi
+
+  if [[ "$changed" == 1 ]]; then
+    log "Reglas sudoers aplicadas."
+  elif [[ "$pending" == 0 ]]; then
+    log "Las reglas sudoers ya están en el estado deseado."
   fi
 }
 
 setup_crucial_disk_fstab() {
   log "Configurando Crucial X9 en fstab..."
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Detectando particiones del Crucial X9"
-    log "DRY RUN: Configurando montaje en /home/$USER/mnt/"
-    return 0
-  fi
 
   local MOUNT_NTFS="/home/$USER/mnt/Crucial_X9"
   local MOUNT_EXT4="/home/$USER/mnt/Crucial_X9_ext4"
@@ -782,6 +848,12 @@ setup_crucial_disk_fstab() {
 
   if fstab_has_mount "$MOUNT_NTFS" && fstab_has_mount "$MOUNT_EXT4"; then
     log "Crucial X9 ya está en fstab. Se omite."
+    return 0
+  fi
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: Detectando particiones del Crucial X9"
+    log "DRY RUN: Configurando montaje en /home/$USER/mnt/"
     return 0
   fi
 
@@ -799,16 +871,21 @@ setup_crucial_disk_fstab() {
   [[ -z "$UUID_NTFS" ]] && warning_log "Partición NTFS del Crucial X9 no detectada. Se omitirá."
   [[ -z "$UUID_EXT4" ]] && warning_log "Partición ext4 del Crucial X9 no detectada. Se omitirá."
 
-  local MOUNT_NTFS="/home/$USER/mnt/Crucial_X9"
-  local MOUNT_EXT4="/home/$USER/mnt/Crucial_X9_ext4"
-
   # Un UUID vacío no debe contar como "ya está en fstab"
   in_fstab() { [[ -n "$1" ]] && grep -q "$1" /etc/fstab; }
 
-  mkdir -p "/home/$USER/mnt"
-  sudo chown -R "$USER:$USER" "/home/$USER/mnt"
+  local add_ntfs=0 add_ext4=0 changed=0
+  if [[ -n "$UUID_NTFS" ]] && ! in_fstab "$UUID_NTFS"; then add_ntfs=1; fi
+  if [[ -n "$UUID_EXT4" ]] && ! in_fstab "$UUID_EXT4"; then add_ext4=1; fi
+  if [[ "$add_ntfs" == 0 && "$add_ext4" == 0 ]]; then
+    log "fstab del Crucial X9 ya está actualizado. Se omite."
+    return 0
+  fi
 
-  if [[ -n "$UUID_NTFS" ]] && ! in_fstab "$UUID_NTFS"; then
+  mkdir -p "/home/$USER/mnt"
+  sudo chown "$USER:$USER" "/home/$USER/mnt"
+
+  if [[ "$add_ntfs" == 1 ]]; then
     log "Añadiendo partición NTFS del Crucial X9 a fstab..."
     [ -d "$MOUNT_NTFS" ] && sudo chattr -i "$MOUNT_NTFS" 2>/dev/null || true
     mkdir -p "$MOUNT_NTFS"
@@ -816,9 +893,10 @@ setup_crucial_disk_fstab() {
     sudo chattr +i "$MOUNT_NTFS"
     echo -e "\n# Crucial X9 (Steam y backups - NTFS)\nUUID=$UUID_NTFS $MOUNT_NTFS ntfs3 user,noauto,uid=1000,gid=1000,exec,rw,nofail,prealloc,discard,windows_names,noatime 0 0" |
       sudo tee -a /etc/fstab >/dev/null
+    changed=1
   fi
 
-  if [[ -n "$UUID_EXT4" ]] && ! in_fstab "$UUID_EXT4"; then
+  if [[ "$add_ext4" == 1 ]]; then
     log "Añadiendo partición ext4 del Crucial X9 a fstab..."
     [ -d "$MOUNT_EXT4" ] && sudo chattr -i "$MOUNT_EXT4" 2>/dev/null || true
     mkdir -p "$MOUNT_EXT4"
@@ -826,47 +904,56 @@ setup_crucial_disk_fstab() {
     sudo chattr +i "$MOUNT_EXT4"
     echo -e "# Crucial X9 (Proton compatdata - ext4)\nUUID=$UUID_EXT4 $MOUNT_EXT4 ext4 user,noauto,rw,exec,nofail 0 2" |
       sudo tee -a /etc/fstab >/dev/null
+    changed=1
   fi
 
-  sudo systemctl daemon-reload
-  log "fstab del Crucial X9 revisado."
+  if [[ "$changed" == 1 ]]; then
+    sudo systemctl daemon-reload
+    log "fstab del Crucial X9 actualizado."
+  else
+    log "fstab del Crucial X9 ya está actualizado."
+  fi
 }
 
 # ---------------------------------------------------------------------------
 # Portátil
 # ---------------------------------------------------------------------------
-setup_autocpufreq() {
-  log "Instalando auto-cpufreq..."
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Deshabilitando cpupower y thermald, instalando auto-cpufreq"
-    return 0
-  fi
-
-  sudo systemctl disable --now cpupower.service thermald.service 2>/dev/null || true
-
-  if systemctl is-active --quiet auto-cpufreq; then
-    log "auto-cpufreq ya está activo, se omite."
-    return 0
-  fi
-
-  sudo auto-cpufreq --install || warning_log "No se pudo instalar auto-cpufreq"
-  sudo systemctl enable --now auto-cpufreq
-}
-
 setup_time_sync() {
   log "Configurando sincronización de hora (NTP + respaldo HTTP)..."
 
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Zona horaria, RTC en UTC y timer de respaldo HTTP"
-    return 0
+  local tz local_rtc ntp
+  tz=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+  local_rtc=$(timedatectl show -p LocalRTC --value 2>/dev/null || true)
+  ntp=$(timedatectl show -p NTP --value 2>/dev/null || true)
+
+  local changed=0 unit_changed=0
+  if [[ "$tz" != "Europe/Madrid" ]]; then
+    if [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: sudo timedatectl set-timezone Europe/Madrid"
+    else
+      sudo timedatectl set-timezone Europe/Madrid
+      changed=1
+    fi
+  fi
+  if [[ "$local_rtc" != "no" && "$local_rtc" != "0" ]]; then
+    if [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: sudo timedatectl set-local-rtc 0"
+    else
+      sudo timedatectl set-local-rtc 0
+      changed=1
+    fi
+  fi
+  if [[ "$ntp" != "yes" ]]; then
+    if [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: sudo timedatectl set-ntp true"
+    else
+      sudo timedatectl set-ntp true
+      changed=1
+    fi
   fi
 
-  sudo timedatectl set-timezone Europe/Madrid
-  sudo timedatectl set-local-rtc 0
-  sudo timedatectl set-ntp true
-
-  sudo tee /usr/local/bin/sync-time-http >/dev/null <<'EOF'
+  local sync_script sync_service sync_timer
+  sync_script=$(cat <<'EOF'
 #!/bin/sh
 # Solo actúa si NTP no está sincronizado (p. ej. redes que bloquean UDP 123)
 [ "$(timedatectl show -p NTPSynchronized --value)" = "yes" ] && exit 0
@@ -874,9 +961,8 @@ d=$(curl -sI --max-time 10 http://example.com | grep -i '^date:' | sed 's/^[Dd]a
 [ -n "$d" ] || exit 1
 date -s "$d" && hwclock --systohc
 EOF
-  sudo chmod +x /usr/local/bin/sync-time-http
-
-  sudo tee /etc/systemd/system/sync-time-http.service >/dev/null <<'EOF'
+)
+  sync_service=$(cat <<'EOF'
 [Unit]
 Description=Sync clock via HTTP Date header (fallback when NTP is blocked)
 After=network-online.target
@@ -888,8 +974,8 @@ ExecStart=/usr/local/bin/sync-time-http
 Restart=on-failure
 RestartSec=15
 EOF
-
-  sudo tee /etc/systemd/system/sync-time-http.timer >/dev/null <<'EOF'
+)
+  sync_timer=$(cat <<'EOF'
 [Unit]
 Description=HTTP time sync fallback at boot and hourly
 
@@ -900,9 +986,30 @@ OnUnitActiveSec=1h
 [Install]
 WantedBy=timers.target
 EOF
+)
 
-  sudo systemctl daemon-reload
+  if system_write_content "/usr/local/bin/sync-time-http" 755 "$sync_script"; then
+    changed=1
+  fi
+  if system_write_content "/etc/systemd/system/sync-time-http.service" 644 "$sync_service"; then
+    changed=1
+    unit_changed=1
+  fi
+  if system_write_content "/etc/systemd/system/sync-time-http.timer" 644 "$sync_timer"; then
+    changed=1
+    unit_changed=1
+  fi
+  if [[ "$unit_changed" == 1 ]]; then
+    if [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: sudo systemctl daemon-reload"
+    else
+      sudo systemctl daemon-reload
+    fi
+  fi
   service_install sync-time-http.timer
+  if [[ "$changed" == 0 ]]; then
+    log "La configuración de hora ya está en el estado deseado."
+  fi
 }
 
 # Hook de suspensión: tras despertar, el firmware vuelve a exponer la dGPU en
@@ -917,6 +1024,13 @@ write_gpu_sleep_hook() {
     return 0
   fi
 
+  if system_file_matches "$src" "$dest" 755; then
+    return 0
+  fi
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: sudo install -Dm755 $src $dest"
+    return 0
+  fi
   sudo install -Dm755 "$src" "$dest"
 }
 
@@ -926,17 +1040,33 @@ write_gpu_sleep_hook() {
 setup_toggle_gpu() {
   log "Configurando supergfxctl (GPU híbrida, portátil)..."
 
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Instalando supergfxctl, copiando gpu-check y el hook de suspensión"
-    log "DRY RUN: Habilitando supergfxd y eliminando gpu-toggle, gpu-wrapper y gpu-rules antiguos"
-    return 0
-  fi
-
   [[ -z "$gpu_type" ]] && detect_gpu
 
   # Solo tiene sentido con iGPU + Nvidia
   if [[ "$gpu_type" != *nvidia* || ("$gpu_type" != *amd* && "$gpu_type" != *intel*) ]]; then
     warning_log "No hay combinación iGPU + Nvidia ($gpu_type). Se omite supergfxctl."
+    return 0
+  fi
+
+  local old
+  local -a old_files=(/usr/local/bin/gpu-toggle /usr/local/bin/gpu-wrapper /etc/sudoers.d/gpu-rules)
+  local gpu_check_src="$REPO_DIR/extra/bin/gpu-check"
+  local gpu_check_dst="/usr/local/bin/gpu-check"
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    if ! command -v supergfxctl &>/dev/null; then
+      log "DRY RUN: Instalando supergfxctl"
+    fi
+    for old in "${old_files[@]}"; do
+      if [[ -e "$old" ]]; then
+        log "DRY RUN: sudo rm -f $old"
+      fi
+    done
+    if [[ -f "$gpu_check_src" ]] && ! system_file_matches "$gpu_check_src" "$gpu_check_dst" 755; then
+      log "DRY RUN: sudo install -Dm755 $gpu_check_src $gpu_check_dst"
+    fi
+    write_gpu_sleep_hook
+    service_install supergfxd
     return 0
   fi
 
@@ -948,11 +1078,16 @@ setup_toggle_gpu() {
   fi
 
   # Limpieza del método antiguo
-  sudo rm -f /usr/local/bin/gpu-toggle /usr/local/bin/gpu-wrapper /etc/sudoers.d/gpu-rules
+  for old in "${old_files[@]}"; do
+    if [[ -e "$old" ]]; then
+      sudo rm -f "$old"
+    fi
+  done
 
-  if [ -f "$REPO_DIR/extra/bin/gpu-check" ]; then
-    sudo cp "$REPO_DIR/extra/bin/gpu-check" /usr/local/bin/gpu-check
-    sudo chmod 755 /usr/local/bin/gpu-check
+  if [ -f "$gpu_check_src" ]; then
+    if ! system_file_matches "$gpu_check_src" "$gpu_check_dst" 755; then
+      sudo install -Dm755 "$gpu_check_src" "$gpu_check_dst"
+    fi
   else
     warning_log "No se encontró extra/bin/gpu-check"
   fi
@@ -965,52 +1100,6 @@ setup_toggle_gpu() {
   if grep -Eqs '^[[:space:]]*MODULES=.*nvidia' /etc/mkinitcpio.conf /etc/mkinitcpio.conf.d/* 2>/dev/null; then
     warning_log "Hay módulos nvidia en MODULES de mkinitcpio. Quítalos y ejecuta 'sudo mkinitcpio -P', o el modo Integrated no funcionará."
   fi
-}
-
-setup_hotspot_network() {
-  log "Configurando hotspot..."
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Detectando interfaz wifi, IP forwarding, UFW y conexión Hotspot"
-    return 0
-  fi
-
-  local wifi
-  wifi=$(nmcli -t -f DEVICE,TYPE device status | awk -F: '$2=="wifi"{print $1; exit}')
-
-  if [[ -z "$wifi" ]]; then
-    warning_log "No se encontró interfaz wifi para el hotspot"
-    return 0
-  fi
-
-  if ((${#HOTSPOT_PSK} < 8)); then
-    error_log "HOTSPOT_PSK debe tener al menos 8 caracteres"
-    return 1
-  fi
-
-  echo "net.ipv4.ip_forward=1" | sudo tee /etc/sysctl.d/99-hotspot.conf >/dev/null
-  sudo sysctl --system >/dev/null
-
-  if command -v ufw &>/dev/null; then
-    sudo ufw route allow in on "$wifi"
-    sudo ufw route allow out on "$wifi"
-    sudo ufw allow in on "$wifi" to any port 67 proto udp
-    sudo ufw allow in on "$wifi" to any port 53 proto udp
-    sudo ufw allow in on "$wifi" to any port 53 proto tcp
-    sudo ufw --force enable
-  fi
-
-  nmcli con delete "Hotspot" 2>/dev/null || true
-  nmcli con add type wifi ifname "$wifi" con-name "Hotspot" autoconnect no \
-    ssid "Hotspot" \
-    802-11-wireless.mode ap \
-    802-11-wireless-security.key-mgmt wpa-psk \
-    802-11-wireless-security.psk "$HOTSPOT_PSK" \
-    802-11-wireless-security.proto rsn \
-    802-11-wireless-security.group ccmp \
-    802-11-wireless-security.pairwise ccmp \
-    802-11-wireless-security.pmf 0 \
-    ipv4.method shared
 }
 
 # ---------------------------------------------------------------------------
@@ -1121,7 +1210,11 @@ setup_login_greeter() {
     fi
     sudo cp "$greetd_config" /etc/greetd/config.toml
   fi
-  sudo systemctl enable greetd.service
+  if systemctl is-active --quiet greetd.service 2>/dev/null; then
+    log "greetd.service ya está activo; no se modifica su estado."
+  elif ! systemctl is-enabled --quiet greetd.service 2>/dev/null; then
+    sudo systemctl enable greetd.service
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -1130,9 +1223,32 @@ setup_login_greeter() {
 setup_grub() {
   log "Instalando tema de GRUB (fuente ${GRUB_FONT_SIZE}pt)..."
 
-  if [[ ! -d /boot/grub && ! -d /boot/grub2 ]]; then
+  local grub_theme=""
+  if [[ -d /boot/grub ]]; then
+    grub_theme="/boot/grub/themes/minimal/theme.txt"
+  elif [[ -d /boot/grub2 ]]; then
+    grub_theme="/boot/grub2/themes/minimal/theme.txt"
+  else
     warning_log "No se encuentra /boot/grub. Se omite el tema de GRUB."
     return 0
+  fi
+
+  local stamp="$HOME/.cache/dotfiles-grub-theme.stamp"
+  local installed=0
+  if [[ -f "$grub_theme" ]] && grep -Eqs "^[[:space:]]*GRUB_THEME=\"$grub_theme\"" /etc/default/grub 2>/dev/null; then
+    installed=1
+  fi
+  if [[ "$installed" == 1 ]]; then
+    local stamp_size=""
+    if [[ -f "$stamp" ]]; then stamp_size="$(cat "$stamp" 2>/dev/null || true)"; fi
+    if [[ -z "$stamp_size" || "$stamp_size" == "$GRUB_FONT_SIZE" ]]; then
+      if [[ ! -f "$stamp" && "$DRY_RUN" != "y" ]]; then
+        mkdir -p "$(dirname "$stamp")"
+        printf '%s\n' "$GRUB_FONT_SIZE" >"$stamp"
+      fi
+      log "El tema de GRUB ya está instalado."
+      return 0
+    fi
   fi
 
   if [[ "$DRY_RUN" == "y" ]]; then
@@ -1144,6 +1260,8 @@ setup_grub() {
   dir=$(mktemp -d) || return 1
   if git clone https://github.com/Lummotm/minimal-grub-theme.git "$dir/grub"; then
     if (cd "$dir/grub" && chmod +x install.sh && sudo ./install.sh -font "$GRUB_FONT_SIZE"); then
+      mkdir -p "$(dirname "$stamp")"
+      printf '%s\n' "$GRUB_FONT_SIZE" >"$stamp"
       log "Tema de GRUB instalado."
     else
       error_log "Falló la instalación del tema de GRUB"
@@ -1201,6 +1319,15 @@ Sesión y sistema
                              cambian solo los timers indicados)
   --grub                     Instala el tema de GRUB
 
+Estado declarativo
+  --state-services           Aplica SYSTEM/USER_SERVICES_ON/OFF de modules/services.sh
+  --state-ports              Aplica FIREWALL_ENABLED y OPEN_PORTS/CLOSED_PORTS (UFW)
+  --state-network            Aplica DNS e IP_FORWARD de modules/network.sh
+  --state-all                Aplica TODO el estado: paquetes, dotfiles, binarios,
+                             recursos, sudoers, sistema, red, puertos y timers
+  all | state                Atajo equivalente a --state-all
+  --state-status             Muestra el estado de servicios, red, binarios, puertos y timers
+
 Portátil
   --gpu                      supergfxctl, gpu-check y hook de suspensión (iGPU + Nvidia)
   --hotspot                  Configura el hotspot
@@ -1234,6 +1361,11 @@ Ejemplos:
   $0 --timer wallpaper-cycle
   $0 --no-timer restic-auto
   $0 --full --no-timer wallpaper-cycle
+  $0 --state-status
+  $0 --state-services
+  $0 all
+  DRY_RUN=y $0 all
+  $0 all --no-timer wallpaper-cycle
   GPU_TYPE=amd+nvidia $0 --gpu
 EOF
 }
@@ -1299,6 +1431,50 @@ full_install() {
 }
 
 # ---------------------------------------------------------------------------
+# Estado declarativo completo
+# ---------------------------------------------------------------------------
+state_apply_all() {
+  log "Aplicando estado completo del sistema..."
+  detect_machine_type
+  detect_gpu
+
+  # Paquetes y dotfiles/binarios de usuario
+  packages_sync || {
+    error_log "Falló la aplicación del estado de paquetes"
+    return 1
+  }
+  setup_apply || return 1
+  setup_resources
+  binaries_apply_state
+
+  # Configuración del sistema
+  setup_sysctl_gaming
+  network_apply_state
+  setup_sudoers
+  setup_audio
+  setup_mpd_service
+  setup_keyd_service
+  setup_printers
+  setup_fish_shell
+  setup_bluetooth_recover
+  setup_crucial_disk_fstab
+  setup_user_timers all
+  setup_grub
+
+  if [[ "$machine_type" == "laptop" ]]; then
+    setup_autocpufreq
+    setup_time_sync
+    setup_hotspot_network
+    setup_toggle_gpu
+  fi
+
+  # Estado de servicios y puertos al final, cuando ya existen binarios/unidades
+  services_apply_state
+  ports_apply_state
+  log "Estado completo aplicado."
+}
+
+# ---------------------------------------------------------------------------
 # Argumentos
 # ---------------------------------------------------------------------------
 [[ $# -eq 0 ]] && set -- --full
@@ -1311,6 +1487,9 @@ fi
 # Primera pasada: leer argumentos sin ejecutar nada
 while [[ $# -gt 0 ]]; do
   case "$1" in
+  all | state)
+    ACTIONS+=("--state-all")
+    ;;
   --theme)
     if [[ -z "${2:-}" ]]; then
       echo "Error: --theme requiere un nombre" >&2
@@ -1394,7 +1573,8 @@ while [[ $# -gt 0 ]]; do
     ;;
   --dotfiles | --apply | --packages | --packages-diff | --packages-sync | --pkg-update | --keyring | --resources | \
     --audio | --gpu | --bluetooth | --sudoers | --hotspot | --printers | \
-    --timers | --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd)
+    --timers | --grub | --dns | --full | --services-desktop | --services-laptop | --greeter | --keyd | \
+    --state-services | --state-ports | --state-network | --state-all | --state-status)
     if [[ "$1" == "--timers" ]]; then
       TIMER_APPLY_ALL=1
       [[ " ${ACTIONS[*]} " == *" --timers "* ]] || ACTIONS+=("--timers")
@@ -1416,6 +1596,17 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+
+# --state-all ya aplica los timers; evita repetir --timers si se combinaron.
+if [[ " ${ACTIONS[*]} " == *" --state-all "* ]]; then
+  _actions_without_timers=()
+  for action in "${ACTIONS[@]}"; do
+    [[ "$action" == "--timers" ]] && continue
+    _actions_without_timers+=("$action")
+  done
+  ACTIONS=("${_actions_without_timers[@]}")
+  unset _actions_without_timers
+fi
 
 # Segunda pasada: ejecutar en el orden en que se escribieron
 for action in "${ACTIONS[@]}"; do
@@ -1490,6 +1681,29 @@ for action in "${ACTIONS[@]}"; do
     ;;
   --dns)
     setup_custom_dns
+    ;;
+  --state-services)
+    start_sudo_keepalive
+    services_apply_state
+    ;;
+  --state-ports)
+    start_sudo_keepalive
+    ports_apply_state
+    ;;
+  --state-network)
+    start_sudo_keepalive
+    network_apply_state
+    ;;
+  --state-all)
+    start_sudo_keepalive
+    state_apply_all
+    ;;
+  --state-status)
+    services_print_status || true
+    network_print_status || true
+    binaries_print_status || true
+    ports_print_status || true
+    "$SCRIPT_DIR/modules/timer.sh" status || true
     ;;
   --full)
     full_install

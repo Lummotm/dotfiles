@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Paquetes (módulo compartido por install.sh)
+MODULE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$MODULE_DIR/common.sh"
 SCRIPT_DIR="${SCRIPT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}"
 [[ -n "${PACKAGES_FILE:-}" ]] || PACKAGES_FILE="${REPO_DIR:-$HOME/dotfiles}/install/packages.txt"
 # ---------------------------------------------------------------------------
@@ -70,7 +72,9 @@ pkg_add() {
 
   # 1. Instalar con yay (si falla o cancelas, no toca packages.txt)
   # --needed evita reinstalar paquetes que ya están instalados.
-  yay --sudo pkexec -S --needed "${pkgs[@]}" || return 1
+  local helper
+  helper=$(yay_sudo_helper) || return 1
+  yay --sudo "$helper" -S --needed "${pkgs[@]}" || return 1
 
   # 2. Comprobar qué paquetes ya existen en alguna sección de packages.txt
   declare -A existing=()
@@ -134,13 +138,29 @@ pkg_del() {
   fi
 
   # 1. Desinstalar con yay -Rns (si falla o cancelas, no toca packages.txt)
-  yay --sudo pkexec -Rns "${pkgs[@]}" || return 1
+  local helper
+  helper=$(yay_sudo_helper) || return 1
+  yay --sudo "$helper" -Rns "${pkgs[@]}" || return 1
 
-  # 2. Quitar los paquetes eliminados de packages.txt
+  # 2. Quitar cada paquete como token exacto (sin regex), conservando comentarios
   local p
   for p in "${pkgs[@]}"; do
-    # Borra líneas que contengan solo ese paquete (con o sin espacios/comentario al final)
-    sed -i -E "/^[[:space:]]*${p}[[:space:]]*(#.*)?$/d" "$PACKAGES_FILE"
+    awk -v pkg="$p" '
+      {
+        line = $0; comment = ""
+        if (match(line, /#.*/)) { comment = substr(line, RSTART); line = substr(line, 1, RSTART - 1) }
+        n = split(line, toks, /[ \t\r]+/)
+        out = ""; removed = 0
+        for (i = 1; i <= n; i++) {
+          if (toks[i] == "") continue
+          if (toks[i] == pkg) { removed = 1; continue }
+          out = out (out == "" ? "" : " ") toks[i]
+        }
+        if (!removed) { print; next }
+        if (out == "") next
+        print out (comment != "" ? " " comment : "")
+      }
+    ' "$PACKAGES_FILE" >"${PACKAGES_FILE}.tmp" && mv "${PACKAGES_FILE}.tmp" "$PACKAGES_FILE"
     log "Eliminado '$p' de packages.txt (si figuraba allí)."
   done
 }
@@ -255,7 +275,7 @@ packages_sync() {
 
   # Nunca se confirma solo: con AUTOYES la respuesta por defecto es "no"
   if ask_yn "¿Eliminar estos ${#extras[@]} paquetes (y sus dependencias huérfanas)?" n; then
-    pkexec /usr/bin/pacman -Rns --noconfirm "${extras[@]}" || warning_log "No se pudieron eliminar todos (¿dependencias de otros paquetes?)"
+    $(elevate) /usr/bin/pacman -Rns --noconfirm "${extras[@]}" || warning_log "No se pudieron eliminar todos (¿dependencias de otros paquetes?)"
   else
     log "No se ha eliminado nada."
   fi
@@ -268,9 +288,23 @@ install_all_packages() {
   fi
   load_packages || return 1
 
+  local missing=() pkg
+  declare -A installed=()
+  while IFS= read -r pkg; do
+    [[ -n "$pkg" ]] && installed["$pkg"]=1
+  done < <(pacman -Qq 2>/dev/null)
+  for pkg in "${packages[@]}"; do
+    [[ -z "${installed[$pkg]:-}" ]] && missing+=("$pkg")
+  done
+
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    log "Todos los paquetes de packages.txt ya están instalados."
+    return 0
+  fi
+
   if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Se instalarían ${#packages[@]} paquetes:"
-    printf '%s\n' "${packages[@]}" | while read -r pkg; do
+    log "DRY RUN: Se instalarían ${#missing[@]} paquetes que faltan:"
+    printf '%s\n' "${missing[@]}" | while read -r pkg; do
       log "  - $pkg"
     done
     return 0
@@ -281,15 +315,14 @@ install_all_packages() {
     return 1
   }
 
-  log "Validando disponibilidad de paquetes en repositorios y AUR..."
-  local valid_packages=() missing_packages=() not_in_repo=()
+  log "Validando disponibilidad de ${#missing[@]} paquetes pendientes en repositorios y AUR..."
+  local valid_packages=() not_found_packages=() not_in_repo=()
   declare -A in_repo=()
-  local pkg
 
   # 1) Repos oficiales: una sola lectura local, sin red
   while IFS= read -r pkg; do in_repo["$pkg"]=1; done < <(pacman -Slq)
 
-  for pkg in "${packages[@]}"; do
+  for pkg in "${missing[@]}"; do
     if [[ -n "${in_repo[$pkg]:-}" ]]; then
       valid_packages+=("$pkg")
     else
@@ -309,7 +342,7 @@ install_all_packages() {
         if grep -q "\"Name\":\"$pkg\"" <<<"$resp"; then
           valid_packages+=("$pkg")
         else
-          missing_packages+=("$pkg")
+          not_found_packages+=("$pkg")
           warning_log "No se encontró el paquete '$pkg'. Se omitirá."
         fi
       done
@@ -319,10 +352,10 @@ install_all_packages() {
     fi
   fi
 
-  if [[ ${#missing_packages[@]} -gt 0 ]]; then
+  if [[ ${#not_found_packages[@]} -gt 0 ]]; then
     log "---------------------------------------------------"
     log "PAQUETES NO ENCONTRADOS (revisión manual):"
-    for missing in "${missing_packages[@]}"; do
+    for missing in "${not_found_packages[@]}"; do
       log " - $missing"
     done
     log "---------------------------------------------------"
@@ -335,7 +368,7 @@ install_all_packages() {
 
   local sudo_helper
   sudo_helper=$(yay_sudo_helper) || return 1
-  log "Instalando paquetes con yay (repos + AUR)..."
+  log "Instalando ${#valid_packages[@]} paquetes con yay (repos + AUR)..."
   set +e
   yay --sudo "$sudo_helper" -S --needed --noconfirm --ask=4 \
     --answerclean None --answerdiff None --answeredit None --answerupgrade None \
@@ -354,7 +387,9 @@ repair_keyring() {
     log "DRY RUN: sudo pacman-key --populate archlinux cachyos"
     return 0
   fi
-  [[ -d /var/lib/pacman/sync ]] || { log "ERROR: no existe /var/lib/pacman/sync"; return 1; }
+  [[ -d /var/lib/pacman/sync ]] || {
+    log "ERROR: no existe /var/lib/pacman/sync"; return 1
+  }
   sudo find /var/lib/pacman/sync -mindepth 1 -maxdepth 1 -delete
   sudo pacman -Sy --noconfirm archlinux-keyring cachyos-keyring
   sudo pacman-key --populate archlinux cachyos
@@ -386,39 +421,39 @@ packages_update() {
 
   # pkexec muestra el diálogo Polkit y AUTH_ADMIN_KEEP evita repetirlo
   # durante la misma ventana de autenticación.
-  pkexec /usr/bin/pacman -Syu || return 1
+  $(elevate) /usr/bin/pacman -Syu || return 1
   yay -Sua
 }
 
 # También puede usarse directamente para las operaciones frecuentes.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   case "${1:-}" in
-    update)
-      exec "$SCRIPT_DIR/../install.sh" --pkg-update
-      ;;
-    add)
-      shift
-      exec "$SCRIPT_DIR/../install.sh" --pkg-add "$@"
-      ;;
-    del|remove)
-      shift
-      exec "$SCRIPT_DIR/../install.sh" --pkg-del "$@"
-      ;;
-    diff)
-      exec "$SCRIPT_DIR/../install.sh" --packages-diff
-      ;;
-    sync)
-      exec "$SCRIPT_DIR/../install.sh" --packages-sync
-      ;;
-    keyring|repair-keyring)
-      exec "$SCRIPT_DIR/../install.sh" --keyring
-      ;;
-    install)
-      exec "$SCRIPT_DIR/../install.sh" --packages
-      ;;
-    *)
-      echo "Uso: $0 {add|del|diff|sync|keyring|update|install} [paquetes...]" >&2
-      exit 1
-      ;;
+  update)
+    exec "$SCRIPT_DIR/../install.sh" --pkg-update
+    ;;
+  add)
+    shift
+    exec "$SCRIPT_DIR/../install.sh" --pkg-add "$@"
+    ;;
+  del | remove)
+    shift
+    exec "$SCRIPT_DIR/../install.sh" --pkg-del "$@"
+    ;;
+  diff)
+    exec "$SCRIPT_DIR/../install.sh" --packages-diff
+    ;;
+  sync)
+    exec "$SCRIPT_DIR/../install.sh" --packages-sync
+    ;;
+  keyring | repair-keyring)
+    exec "$SCRIPT_DIR/../install.sh" --keyring
+    ;;
+  install)
+    exec "$SCRIPT_DIR/../install.sh" --packages
+    ;;
+  *)
+    echo "Uso: $0 {add|del|diff|sync|keyring|update|install} [paquetes...]" >&2
+    exit 1
+    ;;
   esac
 fi
