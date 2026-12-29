@@ -8,6 +8,7 @@ PY_TOGGLE="$HOME/.config/niri/bin/niri_prop_toggle.py"
 INTERNAL="eDP-1"
 EXT_HDMI="HDMI-A-1"
 EXT_DP="DP-1"
+EXTERNALS=()
 ROTATED_FLAG="/tmp/monitor-rotated-flag"
 
 LAPTOP_ONLY=" Only Laptop"
@@ -21,6 +22,16 @@ rofi_cmd() {
 }
 
 COMPOSITOR="$(compositor_detect)"
+
+# En Hyprland usamos `monitors all -j` para incluir también salidas desactivadas.
+if [[ "$COMPOSITOR" == "hyprland" ]]; then
+  INTERNAL="$(hyprctl monitors all -j 2>/dev/null |
+    jq -r '.[].name | select(test("^(eDP|LVDS)"; "i"))' | head -n1)"
+  INTERNAL="${INTERNAL:-eDP-1}"
+
+  mapfile -t EXTERNALS < <(hyprctl monitors all -j 2>/dev/null |
+    jq -r '.[].name | select(test("^(eDP|LVDS)"; "i") | not)')
+fi
 
 if [ -f "$ROTATED_FLAG" ]; then
   ROTATE=" Swap to Horizontal"
@@ -52,17 +63,35 @@ selected=$(echo -e "$options" | rofi_cmd)
 case "$selected" in
 "$LAPTOP_ONLY")
   monitor_toggle_cmd "$INTERNAL" on
-  monitor_toggle_cmd "$EXT_HDMI" off
-  monitor_toggle_cmd "$EXT_DP" off
+  if [[ "$COMPOSITOR" == "hyprland" ]]; then
+    for ext in "${EXTERNALS[@]}"; do
+      monitor_toggle_cmd "$ext" off
+    done
+  else
+    monitor_toggle_cmd "$EXT_HDMI" off
+    monitor_toggle_cmd "$EXT_DP" off
+  fi
   ;;
 "$EXT_ONLY")
-  monitor_toggle_cmd "$EXT_HDMI" on
-  monitor_toggle_cmd "$EXT_DP" on
+  if [[ "$COMPOSITOR" == "hyprland" ]]; then
+    for ext in "${EXTERNALS[@]}"; do
+      monitor_toggle_cmd "$ext" on
+    done
+  else
+    monitor_toggle_cmd "$EXT_HDMI" on
+    monitor_toggle_cmd "$EXT_DP" on
+  fi
   monitor_toggle_cmd "$INTERNAL" off
   ;;
 "$TOGGLE_ON")
-  monitor_toggle_cmd "$EXT_HDMI" on
-  monitor_toggle_cmd "$EXT_DP" on
+  if [[ "$COMPOSITOR" == "hyprland" ]]; then
+    for ext in "${EXTERNALS[@]}"; do
+      monitor_toggle_cmd "$ext" on
+    done
+  else
+    monitor_toggle_cmd "$EXT_HDMI" on
+    monitor_toggle_cmd "$EXT_DP" on
+  fi
   monitor_toggle_cmd "$INTERNAL" on
   ;;
 "$TOGGLE_OFF")
@@ -84,7 +113,7 @@ case "$selected" in
       monitor_rotate
       touch "$ROTATED_FLAG"
     fi
-    if niri msg outputs | grep -qE "($EXT_HDMI|$EXT_DP)"; then
+    if niri msg outputs | grep -qE "($EXT_HDMI\vert{}$EXT_DP)"; then
       sleep 1
       monitor_toggle_cmd "$INTERNAL" off
     fi

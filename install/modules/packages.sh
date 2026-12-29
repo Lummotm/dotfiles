@@ -6,6 +6,20 @@ SCRIPT_DIR="${SCRIPT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}"
 # Paquetes (lista declarativa en install/packages.txt)
 # ---------------------------------------------------------------------------
 
+yay_sudo_helper() {
+  if command -v pkexec &>/dev/null && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+    log "Usando pkexec para elevar privilegios." >&2
+    echo pkexec
+  else
+    log "pkexec no está disponible en esta sesión; usando sudo como fallback." >&2
+    command -v sudo &>/dev/null || {
+      error_log "No se encontró pkexec ni sudo. No se pueden instalar paquetes."
+      return 1
+    }
+    echo sudo
+  fi
+}
+
 # Imprime los paquetes de una sección de packages.txt, uno por línea
 read_pkg_section() {
   awk -v sec="$1" '
@@ -319,9 +333,11 @@ install_all_packages() {
     return 1
   fi
 
+  local sudo_helper
+  sudo_helper=$(yay_sudo_helper) || return 1
   log "Instalando paquetes con yay (repos + AUR)..."
   set +e
-  yay --sudo pkexec -S --needed --noconfirm --ask=4 \
+  yay --sudo "$sudo_helper" -S --needed --noconfirm --ask=4 \
     --answerclean None --answerdiff None --answeredit None --answerupgrade None \
     "${valid_packages[@]}"
   local rc=$?

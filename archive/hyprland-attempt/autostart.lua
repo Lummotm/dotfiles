@@ -1,0 +1,5 @@
+hl.on("hyprland.start", function()
+	hl.exec_cmd("noctalia -d")
+	hl.exec_cmd("xhost +SI:localuser:root")
+	hl.exec_cmd("/home/davidn/dotfiles/system/bin/sys/0-post-boot.sh")
+end)

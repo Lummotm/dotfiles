@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+import os
+import re
+import subprocess
+import sys
+
+if len(sys.argv) > 1:
+    keybinds_path = os.path.expanduser(sys.argv[1])
+else:
+    keybinds_path = os.path.expanduser("~/.config/hypr/keybindings.lua")
+
+if not os.path.exists(keybinds_path):
+    print(f"Error: El archivo {keybinds_path} no existe.")
+    sys.exit(1)
+
+def format_key(raw_key: str) -> str:
+    # Normaliza modificadores y espacios alrededor de "+"
+    parts = [p.strip() for p in raw_key.split("+")]
+    pretty = []
+    for p in parts:
+        upper = p.upper()
+        if upper in ("SUPER", "ALT", "SHIFT", "CTRL", "TAB", "SPACE", "ESCAPE", "PRINT"):
+            pretty.append(p.capitalize())
+        else:
+            pretty.append(p)
+    return " + ".join(pretty)
+
+def clean_action(raw_action: str) -> str:
+    # Quitar wrappers comunes de tu config Lua
+    action = raw_action.strip()
+    action = re.sub(r'^hl\.dsp\.exec_cmd\((.*)\)$', r'\1', action)
+    action = re.sub(r'^function\(\)\s*hl\.exec_cmd\((.*)\)\s*end$', r'\1', action)
+    action = action.replace("noctCall ..", "noctalia msg")
+    action = action.replace('"', "").replace("'", "").strip()
+
+    # Dispatchers de hyprctl
+    if "hyprctl dispatch " in action:
+        cmds = re.findall(r"hyprctl dispatch ([^\s\)\"]+)", action)
+        if cmds:
+            return " + ".join(c.replace("_", " ").title() for c in cmds)
+
+    # Dispatchers nativos hl.dsp.*
+    dsp_match = re.search(r"hl\.dsp\.([a-zA-Z0-9_.]+)\((.*)\)", action)
+    if dsp_match:
+        name = dsp_match.group(1).replace(".", " ").title()
+        args = dsp_match.group(2).strip()
+        return f"{name} ({args})" if args else name
+
+    # Comandos de Noctalia
+    if action.startswith("noctalia msg"):
+        return action.replace("noctalia msg", "Noctalia:").replace("-", " ").strip()
+
+    # Scripts o binarios
+    if "/" in action:
+        return action.split("/")[-1].replace("-", " ").replace("_", " ").title()
+
+    return action.replace("-", " ").title()
+
+binds = []
+
+with open(keybinds_path, encoding="utf-8", errors="ignore") as f:
+    lines = f.readlines()
+
+i = 0
+while i < len(lines):
+    line = lines[i].strip()
+    i += 1
+
+    # Ignorar vacías, comentarios, definiciones, bucles y teclas multimedia/ratón
+    if (
+        not line
+        or line.startswith(("--", "local ", "for ", "if ", "end"))
+        or "XF86" in line
+        or "mouse" in line
+    ):
+        continue
+
+    # Extraer comentario inline opcional como título explícito (-- Mi descripción)
+    title = None
+    if "--" in line:
+        code_part, comment_part = line.split("--", 1)
+        line = code_part.strip()
+        title = comment_part.strip()
+
+    # Si es un bloque multilínea function() ... end), unirlo
+    if "function()" in line and "end)" not in line:
+        block = [line]
+        while i < len(lines):
+            next_line = lines[i].strip()
+            i += 1
+            block.append(next_line)
+            if "end)" in next_line:
+                break
+        line = " ".join(block)
+
+    key = None
+    action = None
+
+    # 1. exec("KEY", ...) o bind("KEY", ...)
+    m_helper = re.match(r'^(?:exec|bind)\(\s*"([^"]+)"\s*,\s*(.+)\)$', line)
+    if m_helper:
+        key = format_key("SUPER + " + m_helper.group(1))
+        action = m_helper.group(2)
+
+    # 2. hl.bind(mainMod .. " + KEY", ...)
+    if not key:
+        m_mod = re.match(r'^hl\.bind\(\s*mainMod\s*\.\.\s*"\s*\+\s*([^"]+)"\s*,\s*(.+)\)$', line)
+        if m_mod:
+            key = format_key("SUPER + " + m_mod.group(1))
+            action = m_mod.group(2)
+
+    # 3. hl.bind("KEY", ...)
+    if not key:
+        m_raw = re.match(r'^hl\.bind\(\s*"([^"]+)"\s*,\s*(.+)\)$', line)
+        if m_raw:
+            key = format_key(m_raw.group(1))
+            action = m_raw.group(2)
+
+    if not key or not action:
+        continue
+
+    # Quitar tercer argumento de opciones si existe: , { locked = true }
+    action = re.sub(r',\s*\{[^}]*\}\s*$', '', action).strip()
+
+    desc = title if title else clean_action(action)
+    binds.append((key, desc))
+
+# Añadir resumen de los bucles dinámicos (direcciones y workspaces)
+binds.extend([
+    ("Super + H / J / K / L", "Focus Window (Left / Down / Up / Right)"),
+    ("Super + Alt + H / J / K / L", "Move Window (Left / Down / Up / Right)"),
+    ("Super + 1..9", "Focus Workspace 1-9"),
+    ("Super + Alt + 1..0", "Move Window to Workspace 1-10"),
+])
+
+if not binds:
+    sys.exit(0)
+
+max_key_len = max(len(k) for k, _ in binds)
+formatted = [f"{k.ljust(max_key_len + 4)} {d}" for k, d in binds]
+rofi_input = "\n".join(formatted)
+
+try:
+    subprocess.run(
+        ["noctalia", "dmenu", "-p", "Keybinds:"],
+        input=rofi_input,
+        text=True,
+    )
+except FileNotFoundError:
+    print(rofi_input)

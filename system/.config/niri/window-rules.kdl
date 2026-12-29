@@ -15,7 +15,7 @@ window-rule {
 
 // Open everything maximized
 window-rule {
-  open-maximized true
+    default-column-width { proportion 1.0; }
 }
 
 //Steam Nofications

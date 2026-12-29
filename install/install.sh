@@ -26,8 +26,8 @@ ACTIONS=()
 packages=()
 
 # Añadir aquí los compositores soportados (sección [nombre] en packages.txt,
-# extra/greetd/nombre.toml y extra/bin/start-nombre).
-SUPPORTED_COMPOSITORS=(niri)
+# extra/greetd/nombre.toml y extra/bin/start-*.
+SUPPORTED_COMPOSITORS=(niri hyprland)
 
 compositor_supported() {
   local candidate="$1" c
@@ -35,6 +35,13 @@ compositor_supported() {
     [[ "$c" == "$candidate" ]] && return 0
   done
   return 1
+}
+
+compositor_wrapper_name() {
+  case "$1" in
+  hyprland) echo "hypr-session" ;;
+  *) echo "$1" ;;
+  esac
 }
 
 TRACKED_FILES=(
@@ -329,6 +336,79 @@ update_system_and_yay() {
 # ---------------------------------------------------------------------------
 source "$SCRIPT_DIR/modules/packages.sh"
 
+# Instala únicamente los paquetes del compositor seleccionado cuando se
+# configura greetd de forma independiente (--login).
+install_compositor_packages() {
+  local compositor="${1:-$COMPOSITOR}" compositor_packages=()
+
+  mapfile -t compositor_packages < <(read_pkg_section "$compositor")
+  if [[ ${#compositor_packages[@]} -eq 0 ]]; then
+    compositor_packages=("$compositor")
+  fi
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: Se instalarían los paquetes de $compositor: ${compositor_packages[*]}"
+    return 0
+  fi
+
+  command -v yay &>/dev/null || {
+    error_log "yay no está instalado"
+    return 1
+  }
+
+  log "Instalando paquetes de $compositor..."
+  local sudo_helper
+  sudo_helper=$(yay_sudo_helper) || return 1
+  yay --sudo "$sudo_helper" -S --needed "${compositor_packages[@]}"
+}
+
+remove_inactive_compositor_packages() {
+  local active="${1:-$COMPOSITOR}" old package
+  local -a packages installed
+
+  for old in "${SUPPORTED_COMPOSITORS[@]}"; do
+    [[ "$old" == "$active" ]] && continue
+    mapfile -t packages < <(read_pkg_section "$old")
+    installed=()
+    for package in "${packages[@]}"; do
+      pacman -Q "$package" &>/dev/null && installed+=("$package")
+    done
+    ((${#installed[@]})) || continue
+
+    if [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: Se desactivarían los paquetes de $old: ${installed[*]}"
+    else
+      log "Quitando paquetes del compositor inactivo ($old): ${installed[*]}"
+      sudo pacman -R --noconfirm "${installed[@]}" ||
+        warning_log "No se pudieron quitar algunos paquetes de $old"
+    fi
+  done
+}
+
+disable_hyprland_extras() {
+  if ! command -v hyprpm &>/dev/null; then
+    return 0
+  fi
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: Se desactivarían los plugins de hyprpm y se quitarían restos de Hyprland"
+    return 0
+  fi
+
+  log "Desactivando plugins de hyprpm y limpiando restos de Hyprland..."
+  hyprpm disable "*" &>/dev/null || true
+
+  for package in hyprland xdg-desktop-portal-hyprland; do
+    pacman -Q "$package" &>/dev/null &&
+      sudo pacman -R --noconfirm "$package" ||
+      warning_log "No se pudo quitar $package"
+  done
+
+  sudo rm -rf /var/cache/hyprpm "$HOME/.cache/hyprpm" 2>/dev/null || true
+  [[ -n "${XDG_RUNTIME_DIR:-}" ]] && rm -rf "$XDG_RUNTIME_DIR/hyprpm" 2>/dev/null || true
+  systemctl --user disable --now hyprland-session.target &>/dev/null || true
+}
+
 setup_noctalia_systemd_service() {
   local service_source=""
   local service_target="$HOME/.config/systemd/user/noctalia.service"
@@ -450,6 +530,11 @@ ensure_real_dirs() {
 setup_apply() {
   local theme="${THEME_NAME:-blur-rounded}"
   log "Aplicando dotfiles comunes y tema $theme..."
+
+  if [[ "$COMPOSITOR" != "hyprland" ]]; then
+    disable_hyprland_extras
+    remove_inactive_compositor_packages "$COMPOSITOR"
+  fi
 
   if [[ "$DRY_RUN" == "y" ]]; then
     log "DRY RUN: Creando carpetas reales para stow"
@@ -934,8 +1019,10 @@ setup_hotspot_network() {
 setup_cool_greeter() {
   log "Instalando fggreeter..."
   local dir
-  local session_wrapper="/usr/local/bin/start-$COMPOSITOR"
-  local wrapper_src="$REPO_DIR/extra/bin/start-$COMPOSITOR"
+  local wrapper_name
+  wrapper_name="$(compositor_wrapper_name "$COMPOSITOR")"
+  local session_wrapper="/usr/local/bin/start-$wrapper_name"
+  local wrapper_src="$REPO_DIR/extra/bin/start-$wrapper_name"
   local local_fggreeter="$HOME/Projects/fggreeter/install.sh"
 
   if [[ ! -f "$wrapper_src" ]]; then
@@ -1098,7 +1185,7 @@ Sesión y sistema
   --login                    Configura el gestor de sesión (greetd)
   --greetd <greeter>         Igual que --login con greeter: noctalia | fgreeter
   --greeter                  Instala solo fggreeter
-  --compositor <nombre>      Compositor de la sesión (disponibles: niri)
+  --compositor <nombre>      Compositor de la sesión (disponibles: niri | hyprland)
   --audio                    Exclusión de Discord en PipeWire
   --keyd                     Configura keyd
   --bluetooth                Habilita Bluetooth y el reset del controlador tras arrancar
@@ -1131,7 +1218,7 @@ Variables de entorno:
   MACHINE_TYPE=...    laptop | desktop (por defecto: se detecta por la batería)
   GPU_TYPE=...        amd, intel, nvidia, amd+nvidia... (por defecto: se detecta con lspci)
   GREETER=...          noctalia | fgreeter (equivale a --greetd; por defecto: según la máquina)
-  COMPOSITOR=...       Compositor de la sesión (por defecto: niri)
+  COMPOSITOR=...       Compositor de la sesión (niri | hyprland; por defecto: niri)
 
 Ejemplos:
   $0 --full
@@ -1143,6 +1230,7 @@ Ejemplos:
   $0 --greetd fgreeter
   $0 --login --greetd noctalia
   $0 --login --compositor niri
+  $0 --login --compositor hyprland
   $0 --timer wallpaper-cycle
   $0 --no-timer restic-auto
   $0 --full --no-timer wallpaper-cycle

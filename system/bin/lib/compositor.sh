@@ -10,11 +10,19 @@ compositor_detect() {
     return 0
   fi
 
-  if [[ -n "${NIRI_SOCKET:-}" ]] || pgrep -x niri-session >/dev/null 2>&1 || pgrep -x niri >/dev/null 2>&1; then
+  # 1. Priorizar variables de entorno de la sesión actual
+  if [[ -n "${NIRI_SOCKET:-}" ]]; then
     echo niri
-  elif [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || pgrep -x Hyprland >/dev/null 2>&1; then
+  elif [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
     echo hyprland
-  elif [[ -n "${SWAYSOCK:-}" ]] || pgrep -x sway >/dev/null 2>&1; then
+  elif [[ -n "${SWAYSOCK:-}" ]]; then
+    echo sway
+  # 2. Fallback por procesos
+  elif pgrep -x niri-session >/dev/null 2>&1 || pgrep -x niri >/dev/null 2>&1; then
+    echo niri
+  elif pgrep -x Hyprland >/dev/null 2>&1; then
+    echo hyprland
+  elif pgrep -x sway >/dev/null 2>&1; then
     echo sway
   else
     local desktop="${XDG_CURRENT_DESKTOP:-${XDG_SESSION_DESKTOP:-}}"
@@ -74,9 +82,10 @@ compositor_set_output() {
     ;;
   hyprland)
     if [[ "$state" == "off" ]]; then
-      hyprctl keyword monitor "$name, disable"
+      hyprctl eval "hl.monitor({ output = '$name', disabled = true })"
     else
-      hyprctl keyword monitor "$name, preferred, auto, 1"
+      hyprctl eval "hl.monitor({ output = '$name', disabled = false, mode = 'preferred', position = 'auto', scale = 1 })"
+      hyprctl eval "hl.dispatch('dpms', 'on $name')"
     fi
     ;;
   sway)
@@ -96,7 +105,7 @@ compositor_power_off_monitors() {
     niri msg action power-off-monitors
     ;;
   hyprland)
-    hyprctl dispatch dpms off
+    hyprctl eval "hl.dispatch('dpms', 'off')"
     ;;
   sway)
     swaymsg "output * dpms off"
