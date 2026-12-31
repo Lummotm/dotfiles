@@ -24,6 +24,7 @@ layout {
 
 // Optionally, disable workspace shadows in the overview.
 overview {
+  zoom 0.45
   workspace-shadow {
     off
   }
