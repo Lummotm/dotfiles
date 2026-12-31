@@ -40,47 +40,26 @@ network_apply_dns() {
   if [[ -r "$target" ]]; then
     current="$(cat "$target" 2>/dev/null || true)"
   fi
-
   if [[ "$current" == "$desired" ]]; then
     log "La configuración DNS ya está en el estado deseado."
     return 0
   fi
 
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Escribiendo $target"
-    log "DRY RUN: sudo systemctl restart systemd-resolved && sudo resolvectl flush-caches"
-    return 0
-  fi
+  local plan=""
+  plan+="$(cmd_line /usr/bin/mkdir -p "$(dirname "$target")")"$'\n'
+  plan+="$(printf 'cat > %q <<'\''NETCONF'\''\n%s\nNETCONF\n' "$target" "$desired")"$'\n'
+  plan+="$(cmd_line /usr/bin/systemctl restart systemd-resolved) || true"$'\n'
+  plan+="$(cmd_line /usr/bin/resolvectl flush-caches) || true"$'\n'
 
   log "Instalando reglas de DNS personalizadas."
-  sudo mkdir -p "$(dirname "$target")"
-  printf '%s\n' "$desired" | sudo tee "$target" >/dev/null
-  sudo systemctl restart systemd-resolved || warning_log "No se pudo reiniciar systemd-resolved"
-  sudo resolvectl flush-caches || true
+  printf '%s' "$plan" | root_batch || {
+    error_log "No se pudo aplicar la configuración DNS."
+    return 1
+  }
 }
 
 _network_hotspot_exists() {
   nmcli -t -f NAME con show 2>/dev/null | grep -qx "Hotspot"
-}
-
-_hotspot_ufw() {
-  if declare -F _ports_ufw >/dev/null 2>&1; then
-    _ports_ufw "$@"
-  elif [[ $EUID -eq 0 ]]; then
-    ufw "$@"
-  else
-    sudo ufw "$@"
-  fi
-}
-
-# Las escrituras de NetworkManager pueden fallar por polkit si no hay sesión
-# gráfica/agente activo; usando sudo no dependen de la sesión.
-_hotspot_nmcli_write() {
-  if [[ $EUID -eq 0 ]]; then
-    nmcli "$@"
-  else
-    sudo nmcli "$@"
-  fi
 }
 
 # Valor efectivo: el perfil Hotspot necesita forwarding activo.
@@ -90,6 +69,15 @@ _network_ip_forward_effective() {
   else
     echo "$IP_FORWARD"
   fi
+}
+
+# Imprime la orden (sin ejecutarla) que deja net.ipv4.ip_forward en $1 (0|1),
+# tanto en el fichero persistente como en el kernel.
+_network_forward_line() {
+  local value="$1" target="/etc/sysctl.d/99-hotspot.conf"
+  cmd_line /usr/bin/sh -c \
+    'printf "net.ipv4.ip_forward=%s\n" "$1" > "$2" && /usr/bin/sysctl -w "net.ipv4.ip_forward=$1" >/dev/null' \
+    _ "$value" "$target"
 }
 
 network_apply_ip_forward() {
@@ -115,15 +103,8 @@ network_apply_ip_forward() {
     return 0
   fi
 
-  if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Escribiendo $target (net.ipv4.ip_forward=$desired_value)"
-    log "DRY RUN: sudo sysctl -w net.ipv4.ip_forward=$desired_value"
-    return 0
-  fi
-
   log "Configurando IP forwarding ($effective)..."
-  echo "net.ipv4.ip_forward=$desired_value" | sudo tee "$target" >/dev/null
-  sudo sysctl -w "net.ipv4.ip_forward=$desired_value" >/dev/null
+  printf '%s\n' "$(_network_forward_line "$desired_value")" | root_batch
 }
 
 network_apply_state() {
@@ -156,7 +137,21 @@ network_print_status() {
   current_value=$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo "?")
   [[ "$current_value" == "$desired_value" ]] && state=OK || state=DRIFT
   printf 'IP forwarding: deseado=%s (%s) actual=%s %s\n' "$effective" "$desired_value" "$current_value" "$state"
-  printf '\nEl hotspot (perfil NetworkManager y reglas UFW por interfaz) se configura con: %s hotspot\n' "$MODULE_DIR/network.sh"
+  printf '\nEl hotspot se configura con: %s hotspot\n' "$MODULE_DIR/network.sh"
+}
+
+# Devuelve 0 si el perfil Hotspot ya tiene la interfaz $1 y la PSK actual.
+# Lee la PSK como root (un único prompt, solo si el resto coincide).
+_hotspot_profile_ok() {
+  local wifi="$1" ifname ssid mode method psk
+  _network_hotspot_exists || return 1
+  ifname=$(nmcli -g connection.interface-name connection show Hotspot 2>/dev/null || true)
+  ssid=$(nmcli -g 802-11-wireless.ssid connection show Hotspot 2>/dev/null || true)
+  mode=$(nmcli -g 802-11-wireless.mode connection show Hotspot 2>/dev/null || true)
+  method=$(nmcli -g ipv4.method connection show Hotspot 2>/dev/null || true)
+  [[ "$ifname" == "$wifi" && "$ssid" == "Hotspot" && "$mode" == "ap" && "$method" == "shared" ]] || return 1
+  psk=$(root nmcli --show-secrets -g 802-11-wireless-security.psk connection show Hotspot 2>/dev/null || true)
+  [[ "$psk" == "$HOTSPOT_PSK" ]]
 }
 
 # ---------------------------------------------------------------------------
@@ -176,43 +171,37 @@ setup_hotspot_network() {
 
   local wifi
   wifi=$(nmcli -t -f DEVICE,TYPE device status | awk -F: '$2=="wifi"{print $1; exit}')
-
   if [[ -z "$wifi" ]]; then
     warning_log "No se encontró interfaz wifi para el hotspot"
     return 0
   fi
-
   if ((${#HOTSPOT_PSK} < 8)); then
     error_log "HOTSPOT_PSK debe tener al menos 8 caracteres"
     return 1
   fi
 
-  local saved_ip_forward="$IP_FORWARD"
+  # Forwarding y reglas UFW por interfaz, en un solo lote.
+  local saved_ip_forward="$IP_FORWARD" plan=""
   IP_FORWARD=on
-  network_apply_ip_forward
+  plan+="$(_network_forward_line 1)"$'\n'
   IP_FORWARD="$saved_ip_forward"
 
   if command -v ufw &>/dev/null; then
-    local added=""
-    added="$(_hotspot_ufw show added 2>/dev/null || true)"
-    local -a ufw_rules=(
-      "route allow in on $wifi"
-      "route allow out on $wifi"
-      "allow in on $wifi to any port 67 proto udp"
-      "allow in on $wifi to any port 53 proto udp"
-      "allow in on $wifi to any port 53 proto tcp"
-    )
-    local rule
-    for rule in "${ufw_rules[@]}"; do
-      if printf '%s\n' "$added" | grep -Fxq "ufw $rule"; then
-        continue
-      fi
-      log "Añadiendo regla UFW: ufw $rule"
-      # shellcheck disable=SC2086
-      _hotspot_ufw $rule || warning_log "No se pudo añadir la regla UFW: ufw $rule"
-    done
-    # UFW se activa a través de ports.sh: abre primero OPEN_PORTS (SSH incluido)
-    # y respeta FIREWALL_ENABLED.
+    # ufw allow sobre una regla existente es idempotente, así que no hace falta leerlas.
+    plan+="$(cmd_line /usr/bin/ufw route allow in on "$wifi")"$'\n'
+    plan+="$(cmd_line /usr/bin/ufw route allow out on "$wifi")"$'\n'
+    plan+="$(cmd_line /usr/bin/ufw allow in on "$wifi" to any port 67 proto udp)"$'\n'
+    plan+="$(cmd_line /usr/bin/ufw allow in on "$wifi" to any port 53 proto udp)"$'\n'
+    plan+="$(cmd_line /usr/bin/ufw allow in on "$wifi" to any port 53 proto tcp)"$'\n'
+  fi
+
+  printf '%s' "$plan" | root_batch || {
+    error_log "No se pudieron aplicar el forwarding y las reglas UFW del hotspot."
+    return 1
+  }
+
+  # UFW se activa a través de ports.sh (abre primero OPEN_PORTS, SSH incluido).
+  if command -v ufw &>/dev/null; then
     if declare -F ports_apply_state >/dev/null; then
       ports_apply_state || warning_log "No se pudo aplicar el estado de UFW (ports.sh)"
     else
@@ -220,36 +209,29 @@ setup_hotspot_network() {
     fi
   fi
 
-  local con_ok=0
-  if _network_hotspot_exists; then
-    local cur_ifname cur_ssid cur_mode cur_psk cur_method
-    cur_ifname=$(nmcli -g connection.interface-name connection show "Hotspot" 2>/dev/null || true)
-    cur_ssid=$(nmcli -g 802-11-wireless.ssid connection show "Hotspot" 2>/dev/null || true)
-    cur_mode=$(nmcli -g 802-11-wireless.mode connection show "Hotspot" 2>/dev/null || true)
-    cur_psk=$(nmcli --show-secrets -g 802-11-wireless-security.psk connection show "Hotspot" 2>/dev/null || true)
-    cur_method=$(nmcli -g ipv4.method connection show "Hotspot" 2>/dev/null || true)
-    if [[ "$cur_ifname" == "$wifi" && "$cur_ssid" == "Hotspot" && "$cur_mode" == "ap" &&
-      "$cur_psk" == "$HOTSPOT_PSK" && "$cur_method" == "shared" ]]; then
-      con_ok=1
-    fi
+  if _hotspot_profile_ok "$wifi"; then
+    log "El perfil Hotspot ya está en el estado deseado."
+    return 0
   fi
 
-  if [[ "$con_ok" == 1 ]]; then
-    log "El perfil Hotspot ya está en el estado deseado."
-  else
-    _hotspot_nmcli_write con delete "Hotspot" 2>/dev/null || true
-    _hotspot_nmcli_write con add type wifi ifname "$wifi" con-name "Hotspot" autoconnect no \
-      ssid "Hotspot" \
-      802-11-wireless.mode ap \
-      802-11-wireless-security.key-mgmt wpa-psk \
-      802-11-wireless-security.psk "$HOTSPOT_PSK" \
-      802-11-wireless-security.proto rsn \
-      802-11-wireless-security.group ccmp \
-      802-11-wireless-security.pairwise ccmp \
-      802-11-wireless-security.pmf 0 \
-      ipv4.method shared
-    log "Perfil Hotspot creado."
-  fi
+  local psk_plan=""
+  psk_plan+="$(cmd_line /usr/bin/nmcli con delete Hotspot) || true"$'\n'
+  psk_plan+="$(cmd_line /usr/bin/nmcli con add type wifi ifname "$wifi" con-name Hotspot autoconnect no \
+    ssid Hotspot \
+    802-11-wireless.mode ap \
+    802-11-wireless-security.key-mgmt wpa-psk \
+    802-11-wireless-security.psk "$HOTSPOT_PSK" \
+    802-11-wireless-security.proto rsn \
+    802-11-wireless-security.group ccmp \
+    802-11-wireless-security.pairwise ccmp \
+    802-11-wireless-security.pmf 0 \
+    ipv4.method shared)"$'\n'
+
+  printf '%s' "$psk_plan" | root_batch || {
+    error_log "No se pudo crear el perfil Hotspot."
+    return 1
+  }
+  log "Perfil Hotspot creado."
 }
 
 network_usage() {
@@ -265,7 +247,7 @@ Comandos:
   list        Muestra el estado deseado actual
 
 Edita DNS_SERVERS, DNS_FALLBACK_SERVERS, DNS_OVER_TLS e IP_FORWARD en este archivo.
-Variables: DRY_RUN=y simula cambios sin ejecutarlos; HOTSPOT_PSK=... para el hotspot.
+Variables: DRY_RUN=y simula cambios; HOTSPOT_PSK=... para el hotspot.
 EOF
 }
 
@@ -275,7 +257,9 @@ network_main() {
   apply) network_apply_state ;;
   dns) network_apply_dns ;;
   ip-forward) network_apply_ip_forward ;;
-  hotspot) setup_hotspot_network ;;
+  hotspot)
+    setup_hotspot_network
+    ;;
   list)
     printf 'DNS_SERVERS=(%s)\n' "${DNS_SERVERS[*]}"
     printf 'DNS_FALLBACK_SERVERS=(%s)\n' "${DNS_FALLBACK_SERVERS[*]}"

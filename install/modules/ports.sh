@@ -12,44 +12,36 @@ DRY_RUN="${DRY_RUN:-}"
 FIREWALL_ENABLED="${FIREWALL_ENABLED:-on}"
 
 # Puertos/reglas globales que deben quedar ABIERTOS.
-# Formato: puerto, puerto/proto o perfil de aplicación sin espacios.
 OPEN_PORTS=(
   "22/tcp"
+  "53317/tcp" # LocalSend
+  "53317/udp" # LocalSend
 )
 
-# Puertos que deben quedar CERRADOS explícitamente si aparecen. No pueden
-# estar también en OPEN_PORTS. Las reglas globales allow que no estén en
-# OPEN_PORTS también se eliminan al aplicar (estado declarativo).
+# Puertos que deben quedar CERRADOS explícitamente si aparecen.
+# No pueden estar también en OPEN_PORTS.
 CLOSED_PORTS=(
   # "23/tcp"
 )
 
-# Este módulo solo poda reglas globales "ufw allow <spec>". Conserva las
-# reglas con interfaz/ruta (por ejemplo las del hotspot: "allow in on wlan0"
-# o "route allow in on wlan0") y las reglas deny/reject.
-
-_ports_ufw() {
-  if [[ $EUID -eq 0 ]]; then
-    ufw "$@"
-  else
-    sudo ufw "$@"
-  fi
-}
+# Solo se podan reglas globales "ufw allow <spec>". Las reglas con interfaz o
+# ruta (hotspot) y las deny/reject se conservan.
 
 _ports_validate_spec() {
   local spec="$1"
   [[ "$spec" =~ ^[0-9]+(:[0-9]+)?(/[a-z]+)?$ || "$spec" =~ ^[A-Za-z0-9_.-]+$ ]]
 }
 
+# Lectura de reglas: necesita root (un único prompt si la elevación está cacheada).
 _ports_current_global_allows() {
   local raw
-  raw=$(_ports_ufw show added 2>/dev/null) || return 1
+  raw=$(root ufw show added 2>/dev/null) || return 1
   printf '%s\n' "$raw" | sed -nE 's/^ufw allow ([^[:space:]]+)$/\1/p' | sort -u
 }
 
 _ports_firewall_is_active() {
   local status
-  status=$(_ports_ufw status 2>/dev/null | head -n1 || true)
+  status=$(root ufw status 2>/dev/null | head -n1 || true)
   [[ "$status" == *active* && "$status" != *inactive* ]]
 }
 
@@ -85,7 +77,7 @@ ports_apply_state() {
   local current
   if ! current=$(_ports_current_global_allows); then
     if [[ "$DRY_RUN" == "y" ]]; then
-      warning_log "No se pudieron leer las reglas actuales de UFW en DRY_RUN (requiere sudo); se omite la simulación de puertos."
+      warning_log "No se pudieron leer las reglas de UFW en DRY_RUN; se omite la simulación de puertos."
       return 0
     fi
     error_log "No se pudieron leer las reglas actuales de UFW"
@@ -100,43 +92,28 @@ ports_apply_state() {
   for spec in "${OPEN_PORTS[@]}"; do open_set["$spec"]=1; done
   for spec in "${CLOSED_PORTS[@]}"; do closed_set["$spec"]=1; done
 
-  local add=() remove=()
+  local -a add=() remove=()
   for spec in "${OPEN_PORTS[@]}"; do
     [[ -z "${current_set[$spec]:-}" ]] && add+=("$spec")
   done
   for spec in "${!current_set[@]}"; do
-    if [[ -z "${open_set[$spec]:-}" ]]; then
-      remove+=("$spec")
-    fi
+    [[ -z "${open_set[$spec]:-}" ]] && remove+=("$spec")
   done
-  # CLOSED_PORTS que no existan no necesitan acción; si existen ya salen en
-  # remove por no estar en OPEN_PORTS.
 
-  local changed=0
   local fw_active=0 fw_desired=0 fw_change=0
-  if _ports_firewall_is_active; then fw_active=1; fi
-  if [[ "$FIREWALL_ENABLED" == on ]]; then fw_desired=1; fi
-  if [[ "$fw_active" != "$fw_desired" ]]; then fw_change=1; fi
+  _ports_firewall_is_active && fw_active=1
+  [[ "$FIREWALL_ENABLED" == on ]] && fw_desired=1
+  [[ "$fw_active" != "$fw_desired" ]] && fw_change=1
 
-  if [[ "$DRY_RUN" == "y" ]]; then
-    for spec in "${add[@]}"; do log "DRY RUN: ufw allow $spec"; done
-    for spec in "${remove[@]}"; do log "DRY RUN: ufw --force delete allow $spec"; done
-    if [[ "$fw_change" == 1 ]]; then
-      log "DRY RUN: ufw --force $([[ "$FIREWALL_ENABLED" == on ]] && echo enable || echo disable)"
-    fi
-    if [[ ${#add[@]} -eq 0 && ${#remove[@]} -eq 0 && "$fw_change" == 0 ]]; then
-      log "DRY RUN: El firewall y los puertos ya están en el estado deseado."
-    fi
+  if [[ ${#add[@]} -eq 0 && ${#remove[@]} -eq 0 && "$fw_change" == 0 ]]; then
+    log "El firewall y los puertos ya están en el estado deseado."
     return 0
   fi
 
+  local plan="" spec
   for spec in "${add[@]}"; do
     log "Abriendo puerto global $spec"
-    _ports_ufw allow "$spec" || {
-      warning_log "No se pudo abrir $spec"
-      continue
-    }
-    changed=1
+    plan+="$(cmd_line /usr/bin/ufw allow "$spec")"$'\n'
   done
   for spec in "${remove[@]}"; do
     if [[ -n "${closed_set[$spec]:-}" ]]; then
@@ -144,23 +121,21 @@ ports_apply_state() {
     else
       log "Cerrando puerto global $spec (no está en OPEN_PORTS)"
     fi
-    _ports_ufw --force delete allow "$spec" 2>/dev/null || warning_log "No se pudo cerrar $spec"
-    changed=1
+    plan+="$(cmd_line /usr/bin/ufw --force delete allow "$spec") || true"$'\n'
   done
-
   if [[ "$fw_change" == 1 ]]; then
     if [[ "$FIREWALL_ENABLED" == on ]]; then
-      if _ports_ufw --force enable >/dev/null; then changed=1; else warning_log "No se pudo activar UFW"; fi
+      plan+="$(cmd_line /usr/bin/ufw --force enable)"$'\n'
     else
-      if _ports_ufw --force disable >/dev/null; then changed=1; else warning_log "No se pudo desactivar UFW"; fi
+      plan+="$(cmd_line /usr/bin/ufw --force disable)"$'\n'
     fi
   fi
 
-  if [[ "$changed" == 0 ]]; then
-    log "El firewall y los puertos ya están en el estado deseado."
-  else
-    log "Estado de puertos aplicado."
-  fi
+  printf '%s' "$plan" | root_batch || {
+    error_log "No se pudo aplicar el estado de UFW."
+    return 1
+  }
+  log "Estado de puertos aplicado."
 }
 
 ports_print_status() {
@@ -173,19 +148,30 @@ ports_print_status() {
     echo "No se pudieron leer las reglas de UFW (¿permisos?)."
     return 1
   fi
-  ufw_status=$(_ports_ufw status 2>/dev/null | head -n1 || true)
+  ufw_status=$(root ufw status 2>/dev/null | head -n1 || true)
   fw_state=inactive
   [[ "$ufw_status" == *active* && "$ufw_status" != *inactive* ]] && fw_state=active
   desired_state="$FIREWALL_ENABLED"
   [[ "$desired_state" == on ]] && actual_state=active || actual_state=inactive
-  printf 'Firewall deseado: %-7s actual: %-8s %s\n' "$desired_state" "$fw_state" \
-    "$([[ ("$desired_state" == on && "$fw_state" == active) || ("$desired_state" == off && "$fw_state" == inactive) ]] && echo OK || echo DRIFT)"
+
+  local fw_ok=DRIFT
+  if [[ "$desired_state" == on && "$fw_state" == active ]] || [[ "$desired_state" == off && "$fw_state" == inactive ]]; then
+    fw_ok=OK
+  fi
+  printf 'Firewall deseado: %-7s actual: %-8s %s\n' "$desired_state" "$fw_state" "$fw_ok"
+
   printf '\n%-16s %-12s %-12s %s\n' PUERTO DESEADO ACTUAL ESTADO
   printf '%-16s %-12s %-12s %s\n' ---------------- ------------ ------------ ------
   declare -A open_set=() closed_set=() current_set=() all=()
   local spec
-  for spec in "${OPEN_PORTS[@]}"; do open_set["$spec"]=1; all["$spec"]=1; done
-  for spec in "${CLOSED_PORTS[@]}"; do closed_set["$spec"]=1; all["$spec"]=1; done
+  for spec in "${OPEN_PORTS[@]}"; do
+    open_set["$spec"]=1
+    all["$spec"]=1
+  done
+  for spec in "${CLOSED_PORTS[@]}"; do
+    closed_set["$spec"]=1
+    all["$spec"]=1
+  done
   while IFS= read -r spec; do
     if [[ -n "$spec" ]]; then
       current_set["$spec"]=1
@@ -211,11 +197,11 @@ Uso: $0 <comando>
 Comandos:
   status   Muestra firewall y puertos globales frente al estado deseado
   apply    Abre OPEN_PORTS, cierra el resto de reglas globales allow y
-           activa/desactiva UFW según FIREWALL_ENABLED
+           activa/desactiva UFW según FIREWALL_ENABLED (un solo lote)
   list     Muestra los arrays de estado actuales
 
 Edita FIREWALL_ENABLED, OPEN_PORTS y CLOSED_PORTS en este archivo.
-Variables: DRY_RUN=y simula cambios sin ejecutarlos.
+Variables: DRY_RUN=y simula cambios.
 EOF
 }
 

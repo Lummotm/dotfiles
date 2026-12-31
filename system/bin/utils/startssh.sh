@@ -1,4 +1,7 @@
 #!/bin/bash
+# shellcheck source=/dev/null
+[[ -f "$HOME/bin/lib/elevate.sh" ]] && source "$HOME/bin/lib/elevate.sh"
+if ! declare -F root >/dev/null 2>&1; then root() { sudo "$@"; }; fi
 set -euo pipefail
 
 # Este script configura y muestra los comandos para conectar por SSH solo en la red local.
@@ -8,7 +11,7 @@ set -euo pipefail
 
 echo "Iniciando el servicio OpenSSH (sshd)..."
 # Usamos 'sudo' aquí para pedir la contraseña una sola vez al principio
-sudo systemctl start sshd
+root systemctl start sshd
 
 # --- Configuración del Firewall ---
 
@@ -17,14 +20,14 @@ echo "Detectando y configurando el firewall..."
 if command -v ufw >/dev/null 2>&1; then
     # Opción 1: UFW (Común en Ubuntu/Debian)
     echo "Detectado 'ufw'. Abriendo puerto 22..."
-    sudo ufw allow 22/tcp
+    root ufw allow 22/tcp
     echo "Puerto 22 abierto en ufw."
 
 elif command -v firewall-cmd >/dev/null 2>&1; then
     # Opción 2: firewall-cmd (Común en RHEL/Fedora/CentOS)
     echo "Detectado 'firewall-cmd'. Abriendo puerto 22..."
     # Esta regla es temporal (se pierde al reiniciar), igual que en tu script original
-    sudo firewall-cmd --add-port=22/tcp
+    root firewall-cmd --add-port=22/tcp
     echo "Puerto 22 abierto en firewall-cmd (temporalmente)."
 
 else

@@ -46,58 +46,35 @@ if ! declare -F ask_yn >/dev/null 2>&1; then
   }
 fi
 
-# elevate: imprime el comando de elevación ("pkexec", "sudo" o nada si ya es root).
-# Uso: $(elevate) /usr/bin/pacman -Syu
-# Sin entorno gráfico (SSH) usa sudo, para no depender de un diálogo Polkit.
-elevate() {
-  if [[ $EUID -eq 0 ]]; then
-    return 0
-  fi
-  if command -v pkexec &>/dev/null && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
-    echo pkexec
-  else
-    echo sudo
-  fi
+# Carga de elevate.sh con un mensaje claro si la estructura del repo no es la esperada.
+_COMMON_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+_ELEVATE_LIB="$_COMMON_DIR/../../system/bin/lib/elevate.sh"
+if [[ ! -r "$_ELEVATE_LIB" ]]; then
+  printf 'ERROR: no se encuentra elevate.sh (%s). Revisa la estructura del repo.\n' "$_ELEVATE_LIB" >&2
+  return 1 2>/dev/null || exit 1
+fi
+# shellcheck source=/dev/null
+source "$_ELEVATE_LIB"
+
+# cmd_line arg...: imprime un comando con los argumentos escapados (%q),
+# listo para añadirlo a un lote de root_batch.
+cmd_line() {
+  local a out=""
+  for a in "$@"; do
+    out+="$(printf '%q ' "$a")"
+  done
+  printf '%s\n' "${out% }"
 }
 
-# Comprueba si un archivo del sistema coincide con src y, si se indica, con su modo.
+# Comprueba si un fichero del sistema coincide con src y, si se indica, con su modo.
+# Solo lee sin privilegios: si el destino no es legible, se considera distinto
+# y el lote lo reescribe.
 system_file_matches() {
-  local src="$1" dst="$2" mode="${3:-}" content_ok=0 current_mode=""
-  if cmp -s "$src" "$dst" 2>/dev/null; then
-    content_ok=1
-  elif [[ "${DRY_RUN:-}" != "y" ]] && sudo cmp -s "$src" "$dst" 2>/dev/null; then
-    content_ok=1
-  fi
-  [[ "$content_ok" == 1 ]] || return 1
+  local src="$1" dst="$2" mode="${3:-}" current_mode=""
+  cmp -s "$src" "$dst" 2>/dev/null || return 1
   if [[ -n "$mode" ]]; then
     current_mode="$(stat -c %a "$dst" 2>/dev/null || true)"
-    if [[ -z "$current_mode" && "${DRY_RUN:-}" != "y" ]]; then
-      current_mode="$(sudo stat -c %a "$dst" 2>/dev/null || true)"
-    fi
     [[ "$current_mode" == "$mode" ]] || return 1
   fi
-  return 0
-}
-
-# Escribe contenido en un archivo del sistema solo si difiere del actual.
-# Devuelve 0 si había cambio (o lo simula en DRY_RUN), 1 si ya estaba igual.
-system_write_content() {
-  local dst="$1" mode="$2" content="$3" tmp
-  tmp="$(mktemp)" || return 1
-  printf '%s\n' "$content" >"$tmp"
-  if system_file_matches "$tmp" "$dst" "$mode"; then
-    rm -f "$tmp"
-    return 1
-  fi
-  if [[ "${DRY_RUN:-}" == "y" ]]; then
-    log "DRY RUN: Escribiendo $dst"
-  else
-    if ! sudo install -Dm"$mode" "$tmp" "$dst"; then
-      rm -f "$tmp"
-      error_log "No se pudo escribir $dst"
-      return 1
-    fi
-  fi
-  rm -f "$tmp"
   return 0
 }

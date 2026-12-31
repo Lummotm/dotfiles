@@ -9,10 +9,7 @@ DRY_RUN="${DRY_RUN:-}"
 # ===========================================================================
 # Estado deseado de servicios
 # ===========================================================================
-# Solo se tocan los servicios listados aquí; el resto no se modifica.
-# Añade o quita unidades para llevar el sistema a este estado.
-# Los timers (*.timer) se gestionan aparte en modules/timer.sh; no los añadas
-# aquí para evitar que ambos módulos se pisen.
+# Solo se tocan los servicios listados aquí. Los timers se gestionan en timer.sh.
 SYSTEM_SERVICES_ON=(
   NetworkManager.service
   bluetooth.service
@@ -39,57 +36,14 @@ USER_SERVICES_ON=(
 USER_SERVICES_OFF=(
 )
 
+# Órdenes de root acumuladas durante una pasada de services_apply_state.
+_svc_plan=""
+# Lo marca _services_apply_unit / _service_user_apply: 1 si la unidad necesitó cambios.
+_SVC_CHANGED=0
+
 # ---------------------------------------------------------------------------
-# Utilidades de servicios
+# Lectura de estado (sin privilegios)
 # ---------------------------------------------------------------------------
-service_install() {
-  local service="$1"
-  local flag="${2:-}"
-  local scope=system
-  local -a cmd
-  if [[ "$flag" == "--user" ]]; then
-    scope=user
-    cmd=(systemctl --user)
-  elif [[ $EUID -eq 0 ]]; then
-    cmd=(systemctl)
-  else
-    cmd=(sudo systemctl)
-  fi
-
-  local enabled=0 active=0
-  if _service_enabled "$scope" "$service"; then enabled=1; fi
-  if _service_active "$scope" "$service"; then active=1; fi
-
-  if [[ "$enabled" == 1 && "$active" == 1 ]]; then
-    return 0
-  fi
-
-  if [[ "$DRY_RUN" == "y" ]]; then
-    if [[ "$enabled" == 0 ]]; then log "DRY RUN: ${cmd[*]} enable $service"; fi
-    if [[ "$active" == 0 ]]; then log "DRY RUN: ${cmd[*]} start $service"; fi
-    return 0
-  fi
-
-  if [[ "$enabled" == 0 ]]; then
-    "${cmd[@]}" enable "$service" 2>/dev/null || warning_log "No se pudo habilitar $service"
-  fi
-  if [[ "$active" == 0 ]]; then
-    "${cmd[@]}" start "$service" 2>/dev/null || warning_log "No se pudo iniciar $service"
-  fi
-}
-
-_service_systemctl() {
-  local scope="$1"
-  shift
-  if [[ "$scope" == "user" ]]; then
-    systemctl --user "$@"
-  elif [[ $EUID -eq 0 ]]; then
-    systemctl "$@"
-  else
-    sudo systemctl "$@"
-  fi
-}
-
 _service_exists() {
   local scope="$1" unit="$2"
   if [[ "$scope" == "user" ]]; then
@@ -117,6 +71,96 @@ _service_active() {
   fi
 }
 
+# ---------------------------------------------------------------------------
+# Órdenes
+# ---------------------------------------------------------------------------
+# Imprime (una por línea) las órdenes systemctl de sistema necesarias para
+# llevar $1 a on/off. Si ya está en ese estado, no imprime nada.
+_service_plan_lines() {
+  local unit="$1" desired="$2" enabled=0 active=0
+  local -a todo=()
+  _service_enabled system "$unit" && enabled=1
+  _service_active system "$unit" && active=1
+  if [[ "$desired" == on ]]; then
+    if [[ "$enabled" == 0 ]]; then todo+=(enable); fi
+    if [[ "$active" == 0 ]]; then todo+=(start); fi
+  else
+    if [[ "$enabled" == 1 ]]; then todo+=(disable); fi
+    if [[ "$active" == 1 ]]; then todo+=(stop); fi
+  fi
+  local action
+  for action in "${todo[@]}"; do
+    printf '%s || true\n' "$(cmd_line /usr/bin/systemctl "$action" "$unit")"
+  done
+  return 0
+}
+
+# Ejecuta como usuario una orden de systemctl --user (o la simula).
+_service_user_run() {
+  local action="$1" unit="$2"
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: systemctl --user $action $unit"
+    return 0
+  fi
+  systemctl --user "$action" "$unit" 2>/dev/null || warning_log "No se pudo $action $unit"
+}
+
+# Lleva una unidad de usuario a on/off directamente (sin root).
+_service_user_apply() {
+  local unit="$1" desired="$2" enabled=0 active=0
+  _SVC_CHANGED=0
+  _service_enabled user "$unit" && enabled=1
+  _service_active user "$unit" && active=1
+  if [[ "$desired" == on ]]; then
+    if [[ "$enabled" == 0 ]]; then
+      _SVC_CHANGED=1
+      _service_user_run enable "$unit"
+    fi
+    if [[ "$active" == 0 ]]; then
+      _SVC_CHANGED=1
+      _service_user_run start "$unit"
+    fi
+  else
+    if [[ "$enabled" == 1 ]]; then
+      _SVC_CHANGED=1
+      _service_user_run disable "$unit"
+    fi
+    if [[ "$active" == 1 ]]; then
+      _SVC_CHANGED=1
+      _service_user_run stop "$unit"
+    fi
+  fi
+  return 0
+}
+
+# Acumula en _svc_plan (system) o aplica directamente (user) la unidad.
+# Siempre devuelve 0; el resultado queda en _SVC_CHANGED.
+_services_apply_unit() {
+  local scope="$1" unit="$2" desired="$3" lines=""
+  _SVC_CHANGED=0
+  if ! _service_exists "$scope" "$unit"; then
+    warning_log "El servicio $scope '$unit' no existe; se omite."
+    return 0
+  fi
+  if [[ "$scope" == "system" ]]; then
+    lines="$(_service_plan_lines "$unit" "$desired")"
+    if [[ -n "$lines" ]]; then
+      _SVC_CHANGED=1
+      _svc_plan+="$lines"$'\n'
+    fi
+  else
+    _service_user_apply "$unit" "$desired"
+  fi
+  return 0
+}
+
+# Ejecuta un lote de órdenes de sistema. Vacío = no hace nada.
+_svc_run_system() {
+  local plan="$1"
+  [[ -z "$plan" ]] && return 0
+  printf '%s' "$plan" | root_batch
+}
+
 _services_validate_state() {
   local scope unit other
   for scope in system user; do
@@ -126,7 +170,7 @@ _services_validate_state() {
     local off=("${!off_name}")
     for unit in "${on[@]}" "${off[@]}"; do
       if [[ "$unit" == *.timer ]]; then
-        error_log "El timer '$unit' se gestiona en modules/timer.sh, no en services.sh"
+        error_log "El timer '$unit' se gestiona en timer.sh, no en services.sh"
         return 1
       fi
     done
@@ -141,53 +185,9 @@ _services_validate_state() {
   done
 }
 
-# Aplica un único servicio al estado deseado (on/off) y devuelve 0 si hubo cambios.
-_services_apply_unit() {
-  local scope="$1" unit="$2" desired="$3"
-  local changed=0 enabled=0 active=0 prefix
-
-  if ! _service_exists "$scope" "$unit"; then
-    warning_log "El servicio $scope '$unit' no existe; se omite."
-    return 1
-  fi
-
-  prefix="$(_services_prefix_for_scope "$scope")"
-  _service_enabled "$scope" "$unit" && enabled=1
-  _service_active "$scope" "$unit" && active=1
-
-  if [[ "$desired" == "on" ]]; then
-    if [[ "$DRY_RUN" == "y" ]]; then
-      if [[ "$enabled" == 0 ]]; then log "DRY RUN: $prefix enable $unit"; fi
-      if [[ "$active" == 0 ]]; then log "DRY RUN: $prefix start $unit"; fi
-      [[ "$enabled" == 0 || "$active" == 0 ]] && return 0
-      return 1
-    fi
-    if [[ "$enabled" == 0 ]]; then
-      _service_systemctl "$scope" enable "$unit" && changed=1 || warning_log "No se pudo habilitar $unit"
-    fi
-    if [[ "$active" == 0 ]]; then
-      _service_systemctl "$scope" start "$unit" && changed=1 || warning_log "No se pudo iniciar $unit"
-    fi
-  else
-    if [[ "$DRY_RUN" == "y" ]]; then
-      if [[ "$enabled" == 1 ]]; then log "DRY RUN: $prefix disable $unit"; fi
-      if [[ "$active" == 1 ]]; then log "DRY RUN: $prefix stop $unit"; fi
-      [[ "$enabled" == 1 || "$active" == 1 ]] && return 0
-      return 1
-    fi
-    if [[ "$enabled" == 1 ]]; then
-      _service_systemctl "$scope" disable "$unit" && changed=1 || warning_log "No se pudo deshabilitar $unit"
-    fi
-    if [[ "$active" == 1 ]]; then
-      _service_systemctl "$scope" stop "$unit" && changed=1 || warning_log "No se pudo detener $unit"
-    fi
-  fi
-
-  return $((1 - changed))
-}
-
 services_apply_state() {
   _services_validate_state || return 1
+  _svc_plan=""
 
   local scope unit on_name off_name
   local changed_units=0 total_changes=0
@@ -197,17 +197,25 @@ services_apply_state() {
     off_name="${scope^^}_SERVICES_OFF[@]"
     for unit in "${!on_name}"; do
       total_changes=$((total_changes + 1))
-      if _services_apply_unit "$scope" "$unit" on; then
-        changed_units=$((changed_units + 1))
-      fi
+      _services_apply_unit "$scope" "$unit" on
+      changed_units=$((changed_units + _SVC_CHANGED))
     done
     for unit in "${!off_name}"; do
       total_changes=$((total_changes + 1))
-      if _services_apply_unit "$scope" "$unit" off; then
-        changed_units=$((changed_units + 1))
-      fi
+      _services_apply_unit "$scope" "$unit" off
+      changed_units=$((changed_units + _SVC_CHANGED))
     done
   done
+
+  if [[ -n "$_svc_plan" ]]; then
+    if [[ "$DRY_RUN" == "y" ]]; then
+      log "DRY RUN: lote de systemctl (sistema):"
+    fi
+    _svc_run_system "$_svc_plan" || {
+      error_log "No se pudieron aplicar los servicios de sistema."
+      return 1
+    }
+  fi
 
   if [[ "$changed_units" == 0 ]]; then
     log "Los servicios ya están en el estado deseado."
@@ -216,27 +224,15 @@ services_apply_state() {
   fi
 }
 
-_services_prefix_for_scope() {
-  local scope="$1"
-  if [[ "$scope" == "user" ]]; then
-    echo "systemctl --user"
-  elif [[ $EUID -eq 0 ]]; then
-    echo "systemctl"
-  else
-    echo "sudo systemctl"
-  fi
-}
-
 services_print_status() {
   printf '%-6s %-32s %-7s %-7s %-7s %s\n' SCOPE UNIT DESEADO ENABLED ACTIVE ESTADO
   printf '%-6s %-32s %-7s %-7s %-7s %s\n' ------ -------------------------------- ------- ------- ------ ------
-  local scope on_name off_name desired unit enabled active state any_drift=0
+  local scope on_name off_name desired unit enabled active state any_drift=0 arr_name
   for scope in system user; do
     on_name="${scope^^}_SERVICES_ON[@]"
     off_name="${scope^^}_SERVICES_OFF[@]"
     for desired in on off; do
-      local arr_name
-      [[ "$desired" == on ]] && arr_name="$on_name" || arr_name="$off_name"
+      if [[ "$desired" == on ]]; then arr_name="$on_name"; else arr_name="$off_name"; fi
       for unit in "${!arr_name}"; do
         if ! _service_exists "$scope" "$unit"; then
           printf '%-6s %-32s %-7s %-7s %-7s %s\n' "$scope" "$unit" "$desired" "-" "-" "MISSING"
@@ -245,17 +241,10 @@ services_print_status() {
         fi
         _service_enabled "$scope" "$unit" && enabled=yes || enabled=no
         _service_active "$scope" "$unit" && active=yes || active=no
-        if [[ "$desired" == on ]]; then
-          if [[ "$enabled" == yes && "$active" == yes ]]; then state=OK; else
-            state=DRIFT
-            any_drift=1
-          fi
-        else
-          if [[ "$enabled" == no && "$active" == no ]]; then state=OK; else
-            state=DRIFT
-            any_drift=1
-          fi
-        fi
+        state=OK
+        if [[ "$desired" == on && ! ("$enabled" == yes && "$active" == yes) ]]; then state=DRIFT; fi
+        if [[ "$desired" == off && ! ("$enabled" == no && "$active" == no) ]]; then state=DRIFT; fi
+        [[ "$state" == DRIFT ]] && any_drift=1
         printf '%-6s %-32s %-7s %-7s %-7s %s\n' "$scope" "$unit" "$desired" "$enabled" "$active" "$state"
       done
     done
@@ -277,12 +266,11 @@ Uso: $0 <comando>
 
 Comandos:
   status   Muestra el estado actual frente al deseado
-  apply    Lleva los servicios listados al estado deseado
+  apply    Lleva los servicios listados al estado deseado (system en un solo lote)
   list     Muestra los arrays ON/OFF actuales
 
 Edita SYSTEM_SERVICES_ON/OFF y USER_SERVICES_ON/OFF en este archivo.
-Los timers (*.timer) se gestionan en modules/timer.sh.
-Variables: DRY_RUN=y simula cambios sin ejecutarlos.
+Variables: DRY_RUN=y simula cambios.
 EOF
 }
 
@@ -301,12 +289,23 @@ services_main() {
 }
 
 # ---------------------------------------------------------------------------
-# Configuración de servicios usada por install.sh
+# Servicios individuales usados por install.sh
 # ---------------------------------------------------------------------------
-# Reinicia una vez el controlador Bluetooth después de arrancar y lo deja
-# apagado. Algunos adaptadores MediaTek combo conservan un estado BR/EDR
-# inválido al cambiar desde Windows a Linux aunque Windows se haya apagado
-# completamente.
+# service_install <unidad> [--user]: lleva la unidad a "on".
+service_install() {
+  local service="$1" flag="${2:-}" lines=""
+  if [[ "$flag" == "--user" ]]; then
+    _service_user_apply "$service" on
+    return 0
+  fi
+  lines="$(_service_plan_lines "$service" on)"
+  _svc_run_system "$lines"$'\n' || {
+    error_log "No se pudo activar $service"
+    return 1
+  }
+}
+
+# Reinicia una vez el controlador Bluetooth tras el arranque (MediaTek combo).
 setup_bluetooth_recover() {
   local script="$REPO_DIR/extra/bin/bluetooth-recover"
   local unit="$REPO_DIR/extra/systemd/bluetooth-recover.service"
@@ -318,35 +317,25 @@ setup_bluetooth_recover() {
     return 0
   fi
 
-  local same_script=0 same_unit=0
-  if system_file_matches "$script" "$script_dst" 755; then same_script=1; fi
-  if system_file_matches "$unit" "$unit_dst" 644; then same_unit=1; fi
-
-  if [[ "$same_script" == 1 && "$same_unit" == 1 ]]; then
-    service_install bluetooth-recover.service
-    return 0
+  local plan=""
+  if ! system_file_matches "$script" "$script_dst" 755; then
+    plan+="$(cmd_line /usr/bin/install -Dm755 "$script" "$script_dst")"$'\n'
   fi
+  if ! system_file_matches "$unit" "$unit_dst" 644; then
+    plan+="$(cmd_line /usr/bin/install -Dm644 "$unit" "$unit_dst")"$'\n'
+    plan+="$(cmd_line /usr/bin/systemctl daemon-reload)"$'\n'
+  fi
+  # Tras daemon-reload, la unidad ya existe: habilitar/arrancar si falta.
+  plan+="$(_service_plan_lines bluetooth-recover.service on)"$'\n'
 
   if [[ "$DRY_RUN" == "y" ]]; then
-    if [[ "$same_script" == 0 ]]; then
-      log "DRY RUN: sudo install -Dm755 $script $script_dst"
-    fi
-    if [[ "$same_unit" == 0 ]]; then
-      log "DRY RUN: sudo install -Dm644 $unit $unit_dst"
-      log "DRY RUN: sudo systemctl daemon-reload"
-    fi
-    service_install bluetooth-recover.service
+    [[ -n "$plan" ]] && log "DRY RUN: recuperación Bluetooth pendiente de aplicar"
     return 0
   fi
-
-  if [[ "$same_script" == 0 ]]; then
-    sudo install -Dm755 "$script" "$script_dst"
-  fi
-  if [[ "$same_unit" == 0 ]]; then
-    sudo install -Dm644 "$unit" "$unit_dst"
-    sudo systemctl daemon-reload
-  fi
-  service_install bluetooth-recover.service
+  _svc_run_system "$plan" || {
+    error_log "No se pudo configurar la recuperación Bluetooth."
+    return 1
+  }
 }
 
 setup_bluetooth() {
@@ -392,7 +381,7 @@ setup_noctalia_systemd_service() {
     systemctl --user daemon-reload
   fi
 
-  # Solo se habilita en la instalación; no se arranca ni reinicia aquí.
+  # Solo se habilita; no se arranca ni reinicia aquí.
   if ! systemctl --user is-enabled --quiet noctalia.service 2>/dev/null; then
     if [[ "$DRY_RUN" == "y" ]]; then
       log "DRY RUN: systemctl --user enable noctalia.service"
@@ -435,24 +424,30 @@ setup_keyd_service() {
 
   local src="$REPO_DIR/extra/keyd/default.conf"
   local dst="/etc/keyd/default.conf"
-  if [ ! -f "$src" ]; then
+  if [[ ! -f "$src" ]]; then
     warning_log "No se encontró la configuración de keyd en $src"
     return 0
   fi
 
-  if system_file_matches "$src" "$dst" 644; then
-    log "La configuración de keyd ya está aplicada."
-  elif [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: sudo install -Dm644 $src $dst"
-  else
-    if sudo install -Dm644 "$src" "$dst"; then
-      log "Configuración de keyd actualizada."
-    else
-      error_log "No se pudo copiar la configuración de keyd"
-      return 1
-    fi
+  local plan=""
+  if ! system_file_matches "$src" "$dst" 644; then
+    plan+="$(cmd_line /usr/bin/install -Dm644 "$src" "$dst")"$'\n'
   fi
-  service_install keyd
+  plan+="$(_service_plan_lines keyd.service on)"$'\n'
+
+  if [[ "$DRY_RUN" == "y" ]]; then
+    [[ -n "$plan" ]] && log "DRY RUN: configuración de keyd pendiente de aplicar"
+    return 0
+  fi
+  if [[ -z "$plan" ]]; then
+    log "La configuración de keyd ya está aplicada."
+    return 0
+  fi
+  _svc_run_system "$plan" || {
+    error_log "No se pudo aplicar la configuración de keyd"
+    return 1
+  }
+  log "Configuración de keyd actualizada."
 }
 
 setup_printers() {
@@ -463,37 +458,26 @@ setup_printers() {
 setup_autocpufreq() {
   log "Instalando auto-cpufreq..."
 
-  local unit
+  local plan="" unit
   for unit in cpupower.service thermald.service; do
     if systemctl is-active --quiet "$unit" 2>/dev/null || systemctl is-enabled --quiet "$unit" 2>/dev/null; then
-      if [[ "$DRY_RUN" == "y" ]]; then
-        log "DRY RUN: sudo systemctl disable --now $unit"
-      else
-        sudo systemctl disable --now "$unit" 2>/dev/null || true
-      fi
+      plan+="$(cmd_line /usr/bin/systemctl disable --now "$unit") || true"$'\n'
     fi
   done
 
-  local active=0 enabled=0
-  if systemctl is-active --quiet auto-cpufreq.service 2>/dev/null; then active=1; fi
-  if systemctl is-enabled --quiet auto-cpufreq.service 2>/dev/null; then enabled=1; fi
-  if [[ "$active" == 1 && "$enabled" == 1 ]]; then
-    log "auto-cpufreq ya está instalado y activo, se omite."
-    return 0
+  if ! command -v auto-cpufreq &>/dev/null; then
+    plan+="$(cmd_line auto-cpufreq --install) || true"$'\n'
   fi
+  plan+="$(_service_plan_lines auto-cpufreq.service on)"$'\n'
 
   if [[ "$DRY_RUN" == "y" ]]; then
-    if [[ "$active" == 0 || "$enabled" == 0 ]]; then
-      log "DRY RUN: sudo auto-cpufreq --install"
-      log "DRY RUN: sudo systemctl enable --now auto-cpufreq"
-    fi
+    [[ -n "$plan" ]] && log "DRY RUN: auto-cpufreq pendiente de aplicar"
     return 0
   fi
-
-  if ! command -v auto-cpufreq &>/dev/null; then
-    sudo auto-cpufreq --install || warning_log "No se pudo instalar auto-cpufreq"
-  fi
-  service_install auto-cpufreq.service
+  _svc_run_system "$plan" || {
+    error_log "No se pudo configurar auto-cpufreq"
+    return 1
+  }
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

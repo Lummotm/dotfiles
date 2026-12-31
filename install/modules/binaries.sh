@@ -20,36 +20,32 @@ BINARIES=(
 )
 
 binaries_apply_state() {
-  local entry src_rel dst src changed=0 missing=0
+  local entry src_rel dst src plan="" changed=0
   for entry in "${BINARIES[@]}"; do
     src_rel="${entry%%:*}"
     dst="${entry#*:}"
     src="$REPO_DIR/$src_rel"
     if [[ ! -f "$src" ]]; then
       warning_log "No existe el binario origen $src; se omite."
-      missing=1
       continue
     fi
     if [[ -f "$dst" && -x "$dst" ]] && cmp -s "$src" "$dst"; then
       continue
     fi
-    if [[ "$DRY_RUN" == "y" ]]; then
-      log "DRY RUN: sudo install -Dm755 $src $dst"
-    else
-      log "Instalando $dst"
-      sudo install -Dm755 "$src" "$dst" || {
-        warning_log "No se pudo instalar $dst"
-        continue
-      }
-    fi
+    log "Instalando $dst"
+    plan+="$(cmd_line /usr/bin/install -Dm755 "$src" "$dst")"$'\n'
     changed=1
   done
+
   if [[ "$changed" == 0 ]]; then
     log "Los binarios de sistema ya están en el estado deseado."
-  else
-    log "Binarios de sistema aplicados."
+    return 0
   fi
-  return 0
+  printf '%s' "$plan" | root_batch || {
+    error_log "No se pudieron instalar los binarios de sistema."
+    return 1
+  }
+  log "Binarios de sistema aplicados."
 }
 
 binaries_print_status() {
@@ -84,7 +80,7 @@ Uso: $0 <comando>
 
 Comandos:
   status   Comprueba si los binarios de extra/bin coinciden con sus destinos
-  apply    Instala los binarios que falten o hayan cambiado
+  apply    Instala los binarios que falten o hayan cambiado (una sola elevación)
   list     Muestra el array BINARIES
 
 Edita BINARIES en este archivo. Variables: DRY_RUN=y simula cambios.

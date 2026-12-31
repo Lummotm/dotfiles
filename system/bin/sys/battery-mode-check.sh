@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# shellcheck source=/dev/null
+[[ -f "$HOME/bin/lib/elevate.sh" ]] && source "$HOME/bin/lib/elevate.sh"
+if ! declare -F root >/dev/null 2>&1; then root() { sudo "$@"; }; fi
 source "$HOME/bin/pickers/dependencies/core.sh"
 
 # Timeout del picker (segundos), lo aplica core.sh
@@ -52,11 +55,11 @@ log_debug "MENU_RESULT choice=$CHOICE"
 [[ -z "$CHOICE" ]] && exit 0
 
 if [[ "$CHOICE" == "$OPT_FULL" ]]; then
-  echo 100 | sudo tee "$BAT_PATH" >/dev/null
+  printf '%s\n' 100 | root_write "$BAT_PATH"
   log_debug "SET threshold=100 rc=$?"
   notify-send "Carga al 100%" -i battery-full
 else
-  echo 80 | sudo tee "$BAT_PATH" >/dev/null
+  printf '%s\n' 80 | root_write "$BAT_PATH"
   log_debug "SET threshold=80 rc=$?"
   notify-send "Carga al 80%" -i battery-good
 fi

@@ -180,7 +180,7 @@ detect_gpu() {
   [[ -n "$gpu_type" ]] && return
 
   if ! command -v lspci >/dev/null; then
-    sudo pacman -S --needed --noconfirm pciutils
+    root /usr/bin/pacman -S --needed --noconfirm pciutils
   fi
 
   local gpus found=()
@@ -221,10 +221,14 @@ source "$SCRIPT_DIR/modules/network.sh"
 source "$SCRIPT_DIR/modules/ports.sh"
 source "$SCRIPT_DIR/modules/binaries.sh"
 
-# Pide sudo una vez y mantiene el ticket vivo durante la instalación
+# Con sudo pide la contraseña una vez y mantiene el ticket vivo durante la
+# instalación. Con pkexec no hace falta: los cambios van en lotes (root_batch).
 start_sudo_keepalive() {
   [[ "$DRY_RUN" == "y" ]] && return 0
   [[ -n "$SUDO_KEEPALIVE_PID" ]] && return 0
+  local method
+  method=$(elevation_method) || exit 1
+  [[ "$method" == "sudo" ]] || return 0
   sudo -v || exit 1
   (
     while true; do
@@ -268,15 +272,20 @@ setup_pacman() {
     return 0
   fi
 
+  local plan=""
   if grep -qi "cachyos" /etc/os-release 2>/dev/null || grep -qi "cachyos" /proc/version 2>/dev/null; then
     log "Sistema CachyOS detectado. Aplicando pacman.conf con repositorios CachyOS..."
-    sudo cp "$REPO_DIR/extra/pacman-cachyos.conf" /etc/pacman.conf
+    plan+="$(cmd_line /usr/bin/cp "$REPO_DIR/extra/pacman-cachyos.conf" /etc/pacman.conf)"$'\n'
   else
     warning_log "No estás en CachyOS. Se usa el pacman.conf estándar."
-    sudo cp "$REPO_DIR/extra/pacman.conf" /etc/pacman.conf
+    plan+="$(cmd_line /usr/bin/cp "$REPO_DIR/extra/pacman.conf" /etc/pacman.conf)"$'\n'
   fi
+  plan+="$(cmd_line /usr/bin/pacman -Sy)"$'\n'
 
-  sudo pacman -Sy
+  printf '%s' "$plan" | root_batch || {
+    error_log "No se pudo configurar pacman"
+    return 1
+  }
 }
 
 update_system_and_yay() {
@@ -289,7 +298,7 @@ update_system_and_yay() {
     return 0
   fi
 
-  sudo pacman -Syu --noconfirm --needed base-devel git
+  root /usr/bin/pacman -Syu --noconfirm --needed base-devel git
 
   if ! command -v yay &>/dev/null; then
     rm -rf /tmp/yay_install
@@ -350,7 +359,7 @@ remove_inactive_compositor_packages() {
       log "DRY RUN: Se desactivarían los paquetes de $old: ${installed[*]}"
     else
       log "Quitando paquetes del compositor inactivo ($old): ${installed[*]}"
-      sudo pacman -R --noconfirm "${installed[@]}" ||
+      root /usr/bin/pacman -R --noconfirm "${installed[@]}" ||
         warning_log "No se pudieron quitar algunos paquetes de $old"
     fi
   done
@@ -391,13 +400,15 @@ disable_hyprland_extras() {
     hyprpm disable "*" &>/dev/null || true
   fi
 
+  local plan=""
   if [[ ${#installed[@]} -gt 0 ]]; then
-    sudo pacman -R --noconfirm "${installed[@]}" ||
-      warning_log "No se pudieron quitar algunos paquetes de Hyprland"
+    plan+="$(cmd_line /usr/bin/pacman -R --noconfirm "${installed[@]}")"$'\n'
   fi
-
   if [[ -d /var/cache/hyprpm || -d "$HOME/.cache/hyprpm" ]]; then
-    sudo rm -rf /var/cache/hyprpm "$HOME/.cache/hyprpm" 2>/dev/null || true
+    plan+="$(cmd_line /usr/bin/rm -rf /var/cache/hyprpm "$HOME/.cache/hyprpm") 2>/dev/null || true"$'\n'
+  fi
+  if [[ -n "$plan" ]]; then
+    printf '%s' "$plan" | root_batch || warning_log "No se pudieron quitar todos los restos de Hyprland"
   fi
   if [[ -n "${XDG_RUNTIME_DIR:-}" && -d "$XDG_RUNTIME_DIR/hyprpm" ]]; then
     rm -rf "$XDG_RUNTIME_DIR/hyprpm" 2>/dev/null || true
@@ -722,7 +733,7 @@ setup_audio() {
     return 0
   fi
 
-  if sudo install -Dm644 "$src" "$dst"; then
+  if printf '%s\n' "$(cmd_line /usr/bin/install -Dm644 "$src" "$dst")" | root_batch; then
     systemctl --user restart pipewire pipewire-pulse wireplumber || warning_log "No se pudo reiniciar pipewire"
   else
     error_log "No se pudo configurar la exclusión de audio para Discord"
@@ -744,7 +755,8 @@ setup_fish_shell() {
     return 0
   fi
 
-  sudo chsh -s /usr/bin/fish "$USER" || error_log "No se pudo cambiar la shell a Fish"
+  printf '%s\n' "$(cmd_line /usr/bin/chsh -s /usr/bin/fish "$USER")" | root_batch ||
+    error_log "No se pudo cambiar la shell a Fish"
 }
 
 setup_sysctl_gaming() {
@@ -765,30 +777,36 @@ setup_sysctl_gaming() {
     return 0
   fi
 
+  local plan=""
+  if [[ "$need_write" == 1 ]]; then
+    plan+="$(printf 'cat > %q <<'\''SYSCTL'\''\n%s\nSYSCTL\n' "$target" "$desired")"$'\n'
+  fi
+  if [[ "$need_apply" == 1 ]]; then
+    plan+="$(cmd_line /usr/bin/sysctl --system) >/dev/null"$'\n'
+  fi
+
   if [[ "$DRY_RUN" == "y" ]]; then
     if [[ "$need_write" == 1 ]]; then
       log "DRY RUN: Copiando 80-gamecompatibility.conf a /etc/sysctl.d/"
     fi
     if [[ "$need_apply" == 1 ]]; then
-      log "DRY RUN: sudo sysctl --system"
+      log "DRY RUN: root sysctl --system"
     fi
     return 0
   fi
 
-  if [[ "$need_write" == 1 ]]; then
-    echo "$desired" | sudo tee "$target" >/dev/null
-  fi
-  if [[ "$need_apply" == 1 ]]; then
-    sudo sysctl --system >/dev/null
-  fi
+  printf '%s' "$plan" | root_batch
 }
 
 setup_sudoers() {
   log "Configurando reglas sudoers..."
 
-  local changed=0 pending=0
+  local tmpdir plan="" pending=0 changed=0
+  tmpdir="$(mktemp -d)" || return 1
+  chmod 700 "$tmpdir"
+
   if [ -f "$REPO_DIR/extra/sudoers/custom-rules" ]; then
-    local custom_rules="/tmp/dotfiles-custom-rules"
+    local custom_rules="$tmpdir/custom-rules"
     local custom_dst="/etc/sudoers.d/custom-rules"
     sed "s/^davidn[[:space:]]/$USER /" "$REPO_DIR/extra/sudoers/custom-rules" >"$custom_rules"
     if system_file_matches "$custom_rules" "$custom_dst" 440; then
@@ -796,16 +814,14 @@ setup_sudoers() {
     elif [[ "$DRY_RUN" == "y" ]]; then
       log "DRY RUN: Copiando custom-rules a /etc/sudoers.d/"
       pending=1
-    elif sudo visudo -cf "$custom_rules" &>/dev/null; then
-      sudo install -Dm440 "$custom_rules" "$custom_dst"
-      changed=1
     else
-      error_log "Errores de sintaxis en custom-rules"
+      plan+="$(cmd_line /usr/bin/visudo -cf "$custom_rules") || { echo 'visudo: errores de sintaxis en custom-rules' >&2; exit 1; }"$'\n'
+      plan+="$(cmd_line /usr/bin/install -Dm440 "$custom_rules" "$custom_dst")"$'\n'
     fi
   fi
 
   if [[ "$machine_type" == "laptop" && -f "$REPO_DIR/extra/sudoers/laptop-rules" ]]; then
-    local laptop_rules="/tmp/dotfiles-laptop-rules"
+    local laptop_rules="$tmpdir/laptop-rules"
     local laptop_dst="/etc/sudoers.d/laptop-rules"
     local battery_threshold
     local -a laptop_sed_args
@@ -820,13 +836,22 @@ setup_sudoers() {
     elif [[ "$DRY_RUN" == "y" ]]; then
       log "DRY RUN: Copiando laptop-rules a /etc/sudoers.d/"
       pending=1
-    elif sudo visudo -cf "$laptop_rules" &>/dev/null; then
-      sudo install -Dm440 "$laptop_rules" "$laptop_dst"
-      changed=1
     else
-      error_log "Errores de sintaxis en laptop-rules"
+      plan+="$(cmd_line /usr/bin/visudo -cf "$laptop_rules") || { echo 'visudo: errores de sintaxis en laptop-rules' >&2; exit 1; }"$'\n'
+      plan+="$(cmd_line /usr/bin/install -Dm440 "$laptop_rules" "$laptop_dst")"$'\n'
     fi
   fi
+
+  if [[ -n "$plan" ]]; then
+    if printf '%s' "$plan" | root_batch; then
+      changed=1
+    else
+      rm -rf "$tmpdir"
+      error_log "No se pudieron aplicar las reglas sudoers"
+      return 1
+    fi
+  fi
+  rm -rf "$tmpdir"
 
   if [[ "$changed" == 1 ]]; then
     log "Reglas sudoers aplicadas."
@@ -859,10 +884,23 @@ setup_crucial_disk_fstab() {
 
   local LABEL_NTFS="CrucialX9"
   local LABEL_EXT4="CrucialX9_ext4"
-  local UUID_NTFS UUID_EXT4
+  local UUID_NTFS="" UUID_EXT4="" uuid_out="" label uuid
 
-  UUID_NTFS=$(sudo blkid -o value -s UUID "$(sudo blkid -L "$LABEL_NTFS" 2>/dev/null)" 2>/dev/null || true)
-  UUID_EXT4=$(sudo blkid -o value -s UUID "$(sudo blkid -L "$LABEL_EXT4" 2>/dev/null)" 2>/dev/null || true)
+  # Una sola lectura elevada para los dos UUID.
+  uuid_out=$(root /usr/bin/bash -c '
+    for l in "$@"; do
+      dev=$(/usr/bin/blkid -L "$l" 2>/dev/null || true)
+      uuid=""
+      [[ -n "$dev" ]] && uuid=$(/usr/bin/blkid -o value -s UUID "$dev" 2>/dev/null || true)
+      printf "%s=%s\n" "$l" "$uuid"
+    done
+  ' _ "$LABEL_NTFS" "$LABEL_EXT4") || uuid_out=""
+  while IFS='=' read -r label uuid; do
+    case "$label" in
+    "$LABEL_NTFS") UUID_NTFS="$uuid" ;;
+    "$LABEL_EXT4") UUID_EXT4="$uuid" ;;
+    esac
+  done <<<"$uuid_out"
 
   if [[ -z "$UUID_NTFS" && -z "$UUID_EXT4" ]]; then
     warning_log "Disco Crucial X9 no detectado. Se omite la configuración de fstab."
@@ -883,33 +921,39 @@ setup_crucial_disk_fstab() {
   fi
 
   mkdir -p "/home/$USER/mnt"
-  sudo chown "$USER:$USER" "/home/$USER/mnt"
+  local plan=""
+  plan+="$(cmd_line /usr/bin/chown "$USER:$USER" "/home/$USER/mnt")"$'\n'
 
   if [[ "$add_ntfs" == 1 ]]; then
     log "Añadiendo partición NTFS del Crucial X9 a fstab..."
-    [ -d "$MOUNT_NTFS" ] && sudo chattr -i "$MOUNT_NTFS" 2>/dev/null || true
     mkdir -p "$MOUNT_NTFS"
-    sudo chown "$USER:$USER" "$MOUNT_NTFS"
-    sudo chattr +i "$MOUNT_NTFS"
-    echo -e "\n# Crucial X9 (Steam y backups - NTFS)\nUUID=$UUID_NTFS $MOUNT_NTFS ntfs3 user,noauto,uid=1000,gid=1000,exec,rw,nofail,prealloc,discard,windows_names,noatime 0 0" |
-      sudo tee -a /etc/fstab >/dev/null
+    [ -d "$MOUNT_NTFS" ] && plan+="$(cmd_line /usr/bin/chattr -i "$MOUNT_NTFS") 2>/dev/null || true"$'\n'
+    plan+="$(cmd_line /usr/bin/chown "$USER:$USER" "$MOUNT_NTFS")"$'\n'
+    plan+="$(cmd_line /usr/bin/chattr +i "$MOUNT_NTFS")"$'\n'
+    local ntfs_line=$'\n# Crucial X9 (Steam y backups - NTFS)\n'"UUID=$UUID_NTFS $MOUNT_NTFS ntfs3 user,noauto,uid=1000,gid=1000,exec,rw,nofail,prealloc,discard,windows_names,noatime 0 0"
+    plan+="$(printf 'cat >> /etc/fstab <<'\''FSTAB'\''\n%s\nFSTAB\n' "$ntfs_line")"$'\n'
     changed=1
   fi
 
   if [[ "$add_ext4" == 1 ]]; then
     log "Añadiendo partición ext4 del Crucial X9 a fstab..."
-    [ -d "$MOUNT_EXT4" ] && sudo chattr -i "$MOUNT_EXT4" 2>/dev/null || true
     mkdir -p "$MOUNT_EXT4"
-    sudo chown "$USER:$USER" "$MOUNT_EXT4"
-    sudo chattr +i "$MOUNT_EXT4"
-    echo -e "# Crucial X9 (Proton compatdata - ext4)\nUUID=$UUID_EXT4 $MOUNT_EXT4 ext4 user,noauto,rw,exec,nofail 0 2" |
-      sudo tee -a /etc/fstab >/dev/null
+    [ -d "$MOUNT_EXT4" ] && plan+="$(cmd_line /usr/bin/chattr -i "$MOUNT_EXT4") 2>/dev/null || true"$'\n'
+    plan+="$(cmd_line /usr/bin/chown "$USER:$USER" "$MOUNT_EXT4")"$'\n'
+    plan+="$(cmd_line /usr/bin/chattr +i "$MOUNT_EXT4")"$'\n'
+    local ext4_line=$'# Crucial X9 (Proton compatdata - ext4)\n'"UUID=$UUID_EXT4 $MOUNT_EXT4 ext4 user,noauto,rw,exec,nofail 0 2"
+    plan+="$(printf 'cat >> /etc/fstab <<'\''FSTAB'\''\n%s\nFSTAB\n' "$ext4_line")"$'\n'
     changed=1
   fi
 
   if [[ "$changed" == 1 ]]; then
-    sudo systemctl daemon-reload
-    log "fstab del Crucial X9 actualizado."
+    plan+="$(cmd_line /usr/bin/systemctl daemon-reload)"$'\n'
+    if printf '%s' "$plan" | root_batch; then
+      log "fstab del Crucial X9 actualizado."
+    else
+      error_log "No se pudo actualizar fstab del Crucial X9"
+      return 1
+    fi
   else
     log "fstab del Crucial X9 ya está actualizado."
   fi
@@ -926,30 +970,18 @@ setup_time_sync() {
   local_rtc=$(timedatectl show -p LocalRTC --value 2>/dev/null || true)
   ntp=$(timedatectl show -p NTP --value 2>/dev/null || true)
 
-  local changed=0 unit_changed=0
+  local plan="" changed=0 unit_changed=0
   if [[ "$tz" != "Europe/Madrid" ]]; then
-    if [[ "$DRY_RUN" == "y" ]]; then
-      log "DRY RUN: sudo timedatectl set-timezone Europe/Madrid"
-    else
-      sudo timedatectl set-timezone Europe/Madrid
-      changed=1
-    fi
+    plan+="$(cmd_line /usr/bin/timedatectl set-timezone Europe/Madrid)"$'\n'
+    changed=1
   fi
   if [[ "$local_rtc" != "no" && "$local_rtc" != "0" ]]; then
-    if [[ "$DRY_RUN" == "y" ]]; then
-      log "DRY RUN: sudo timedatectl set-local-rtc 0"
-    else
-      sudo timedatectl set-local-rtc 0
-      changed=1
-    fi
+    plan+="$(cmd_line /usr/bin/timedatectl set-local-rtc 0)"$'\n'
+    changed=1
   fi
   if [[ "$ntp" != "yes" ]]; then
-    if [[ "$DRY_RUN" == "y" ]]; then
-      log "DRY RUN: sudo timedatectl set-ntp true"
-    else
-      sudo timedatectl set-ntp true
-      changed=1
-    fi
+    plan+="$(cmd_line /usr/bin/timedatectl set-ntp true)"$'\n'
+    changed=1
   fi
 
   local sync_script sync_service sync_timer
@@ -988,24 +1020,39 @@ WantedBy=timers.target
 EOF
 )
 
-  if system_write_content "/usr/local/bin/sync-time-http" 755 "$sync_script"; then
+  local tmpdir
+  tmpdir="$(mktemp -d)" || return 1
+  chmod 700 "$tmpdir"
+  printf '%s\n' "$sync_script" >"$tmpdir/sync-time-http"
+  printf '%s\n' "$sync_service" >"$tmpdir/sync-time-http.service"
+  printf '%s\n' "$sync_timer" >"$tmpdir/sync-time-http.timer"
+
+  if ! system_file_matches "$tmpdir/sync-time-http" "/usr/local/bin/sync-time-http" 755; then
+    plan+="$(cmd_line /usr/bin/install -Dm755 "$tmpdir/sync-time-http" /usr/local/bin/sync-time-http)"$'\n'
     changed=1
   fi
-  if system_write_content "/etc/systemd/system/sync-time-http.service" 644 "$sync_service"; then
+  if ! system_file_matches "$tmpdir/sync-time-http.service" "/etc/systemd/system/sync-time-http.service" 644; then
+    plan+="$(cmd_line /usr/bin/install -Dm644 "$tmpdir/sync-time-http.service" /etc/systemd/system/sync-time-http.service)"$'\n'
     changed=1
     unit_changed=1
   fi
-  if system_write_content "/etc/systemd/system/sync-time-http.timer" 644 "$sync_timer"; then
+  if ! system_file_matches "$tmpdir/sync-time-http.timer" "/etc/systemd/system/sync-time-http.timer" 644; then
+    plan+="$(cmd_line /usr/bin/install -Dm644 "$tmpdir/sync-time-http.timer" /etc/systemd/system/sync-time-http.timer)"$'\n'
     changed=1
     unit_changed=1
   fi
   if [[ "$unit_changed" == 1 ]]; then
-    if [[ "$DRY_RUN" == "y" ]]; then
-      log "DRY RUN: sudo systemctl daemon-reload"
-    else
-      sudo systemctl daemon-reload
+    plan+="$(cmd_line /usr/bin/systemctl daemon-reload)"$'\n'
+  fi
+
+  if [[ -n "$plan" ]]; then
+    if ! printf '%s' "$plan" | root_batch; then
+      rm -rf "$tmpdir"
+      error_log "No se pudo configurar la sincronización de hora"
+      return 1
     fi
   fi
+  rm -rf "$tmpdir"
   service_install sync-time-http.timer
   if [[ "$changed" == 0 ]]; then
     log "La configuración de hora ya está en el estado deseado."
@@ -1028,10 +1075,10 @@ write_gpu_sleep_hook() {
     return 0
   fi
   if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: sudo install -Dm755 $src $dest"
+    log "DRY RUN: root install -Dm755 $src $dest"
     return 0
   fi
-  sudo install -Dm755 "$src" "$dest"
+  printf '%s\n' "$(cmd_line /usr/bin/install -Dm755 "$src" "$dest")" | root_batch
 }
 
 # GPU híbrida con supergfxctl (iGPU AMD/Intel + Nvidia).
@@ -1059,11 +1106,11 @@ setup_toggle_gpu() {
     fi
     for old in "${old_files[@]}"; do
       if [[ -e "$old" ]]; then
-        log "DRY RUN: sudo rm -f $old"
+        log "DRY RUN: root rm -f $old"
       fi
     done
     if [[ -f "$gpu_check_src" ]] && ! system_file_matches "$gpu_check_src" "$gpu_check_dst" 755; then
-      log "DRY RUN: sudo install -Dm755 $gpu_check_src $gpu_check_dst"
+      log "DRY RUN: root install -Dm755 $gpu_check_src $gpu_check_dst"
     fi
     write_gpu_sleep_hook
     service_install supergfxd
@@ -1077,22 +1124,36 @@ setup_toggle_gpu() {
     }
   fi
 
-  # Limpieza del método antiguo
+  # Limpieza del método antiguo y ficheros nuevos, en un solo lote
+  local plan=""
   for old in "${old_files[@]}"; do
     if [[ -e "$old" ]]; then
-      sudo rm -f "$old"
+      plan+="$(cmd_line /usr/bin/rm -f "$old")"$'\n'
     fi
   done
 
   if [ -f "$gpu_check_src" ]; then
     if ! system_file_matches "$gpu_check_src" "$gpu_check_dst" 755; then
-      sudo install -Dm755 "$gpu_check_src" "$gpu_check_dst"
+      plan+="$(cmd_line /usr/bin/install -Dm755 "$gpu_check_src" "$gpu_check_dst")"$'\n'
     fi
   else
     warning_log "No se encontró extra/bin/gpu-check"
   fi
 
-  write_gpu_sleep_hook
+  local hook_src="$REPO_DIR/extra/bin/gpu-integrated-sleep"
+  local hook_dst="/usr/lib/systemd/system-sleep/gpu-integrated"
+  if [ ! -f "$hook_src" ]; then
+    warning_log "No se encontró $hook_src. Sin él, la dGPU reaparecerá al despertar de suspensión."
+  elif ! system_file_matches "$hook_src" "$hook_dst" 755; then
+    plan+="$(cmd_line /usr/bin/install -Dm755 "$hook_src" "$hook_dst")"$'\n'
+  fi
+
+  if [[ -n "$plan" ]]; then
+    if ! printf '%s' "$plan" | root_batch; then
+      error_log "No se pudieron instalar los ficheros de supergfxctl"
+      return 1
+    fi
+  fi
 
   service_install supergfxd
 
@@ -1119,11 +1180,18 @@ setup_cool_greeter() {
     return 1
   fi
 
+  if [[ "$DRY_RUN" == "y" ]]; then
+    log "DRY RUN: Instalando fggreeter (wrapper $wrapper_name)"
+    return 0
+  fi
+
   # Si el greeter ya está instalado y tenemos su checkout local,
   # reconfiguramos sin recompilar.
   if [[ -x /usr/local/bin/fggreeter && -x "$local_fggreeter" ]]; then
-    sudo cp "$wrapper_src" "$session_wrapper"
-    sudo chmod 755 "$session_wrapper"
+    if ! printf '%s\n' "$(cmd_line /usr/bin/install -Dm755 "$wrapper_src" "$session_wrapper")" | root_batch; then
+      error_log "No se pudo instalar el wrapper de sesión $session_wrapper"
+      return 1
+    fi
     "$local_fggreeter" --no-build --no-deps --command "$session_wrapper" --user "$USER"
     return 0
   fi
@@ -1133,8 +1201,7 @@ setup_cool_greeter() {
   if git clone https://github.com/Lummotm/fggreeter "$dir/fggreeter"; then
     if (
       cd "$dir/fggreeter" &&
-        sudo cp "$wrapper_src" "$session_wrapper" &&
-        sudo chmod 755 "$session_wrapper" &&
+        printf '%s\n' "$(cmd_line /usr/bin/install -Dm755 "$wrapper_src" "$session_wrapper")" | root_batch &&
         ./install.sh --command "$session_wrapper" --user "$USER"
     ); then
       rm -rf "$dir"
@@ -1185,35 +1252,46 @@ setup_login_greeter() {
     return 1
   fi
 
-  sudo systemctl disable ly.service ly@tty2.service sddm getty@tty2.service 2>/dev/null || true
-  sudo rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf 2>/dev/null || true
-  sudo systemctl daemon-reload
+  local plan=""
+  plan+="$(cmd_line /usr/bin/systemctl disable ly.service ly@tty2.service sddm getty@tty2.service) 2>/dev/null || true"$'\n'
+  plan+="$(cmd_line /usr/bin/rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf) 2>/dev/null || true"$'\n'
+  plan+="$(cmd_line /usr/bin/systemctl daemon-reload)"$'\n'
 
   if [ -f "$REPO_DIR/extra/bin/wayland-launcher" ]; then
-    sudo cp "$REPO_DIR/extra/bin/wayland-launcher" /usr/local/bin/wayland-launcher
-    sudo chmod 755 /usr/local/bin/wayland-launcher
+    plan+="$(cmd_line /usr/bin/install -Dm755 "$REPO_DIR/extra/bin/wayland-launcher" /usr/local/bin/wayland-launcher)"$'\n'
   fi
 
   # Los paquetes del compositor instalan su propio .desktop.
 
-  sudo pacman -S --needed --noconfirm greetd python
+  plan+="$(cmd_line /usr/bin/pacman -S --needed --noconfirm greetd python)"$'\n'
   if pacman -Qi ly &>/dev/null; then
-    sudo pacman -Rns --noconfirm ly
+    plan+="$(cmd_line /usr/bin/pacman -Rns --noconfirm ly)"$'\n'
   fi
 
-  sudo mkdir -p /etc/greetd
+  plan+="$(cmd_line /usr/bin/mkdir -p /etc/greetd)"$'\n'
+  if ! printf '%s' "$plan" | root_batch; then
+    error_log "No se pudieron preparar los paquetes y ficheros de greetd"
+    return 1
+  fi
+
   if [[ "$use_fggreeter" -eq 1 ]] && setup_cool_greeter; then
     log "fggreeter instalado."
   else
     if [[ "$use_fggreeter" -eq 1 ]]; then
       warning_log "fggreeter falló; usando noctalia.toml como respaldo."
     fi
-    sudo cp "$greetd_config" /etc/greetd/config.toml
+    if ! printf '%s\n' "$(cmd_line /usr/bin/install -Dm644 "$greetd_config" /etc/greetd/config.toml)" | root_batch; then
+      error_log "No se pudo instalar /etc/greetd/config.toml"
+      return 1
+    fi
   fi
   if systemctl is-active --quiet greetd.service 2>/dev/null; then
     log "greetd.service ya está activo; no se modifica su estado."
   elif ! systemctl is-enabled --quiet greetd.service 2>/dev/null; then
-    sudo systemctl enable greetd.service
+    if ! printf '%s\n' "$(cmd_line /usr/bin/systemctl enable greetd.service)" | root_batch; then
+      error_log "No se pudo habilitar greetd.service"
+      return 1
+    fi
   fi
 }
 
@@ -1259,7 +1337,10 @@ setup_grub() {
   local dir
   dir=$(mktemp -d) || return 1
   if git clone https://github.com/Lummotm/minimal-grub-theme.git "$dir/grub"; then
-    if (cd "$dir/grub" && chmod +x install.sh && sudo ./install.sh -font "$GRUB_FONT_SIZE"); then
+    local plan
+    plan="cd -- $(printf '%q' "$dir/grub")"$'\n'
+    plan+="$(cmd_line /usr/bin/bash ./install.sh -font "$GRUB_FONT_SIZE")"$'\n'
+    if printf '%s' "$plan" | root_batch; then
       mkdir -p "$(dirname "$stamp")"
       printf '%s\n' "$GRUB_FONT_SIZE" >"$stamp"
       log "Tema de GRUB instalado."
@@ -1612,6 +1693,7 @@ fi
 for action in "${ACTIONS[@]}"; do
   case "$action" in
   --login)
+    start_sudo_keepalive
     [[ -z "$machine_type" ]] && ask_machine_type
     setup_login_greeter
     ;;
@@ -1664,22 +1746,27 @@ for action in "${ACTIONS[@]}"; do
     setup_toggle_gpu
     ;;
   --sudoers)
+    start_sudo_keepalive
     ask_machine_type
     setup_sudoers
     ;;
   --hotspot)
+    start_sudo_keepalive
     setup_hotspot_network
     ;;
   --printers)
+    start_sudo_keepalive
     setup_printers
     ;;
   --grub)
+    start_sudo_keepalive
     setup_grub
     ;;
   --timers)
     setup_user_timers
     ;;
   --dns)
+    start_sudo_keepalive
     setup_custom_dns
     ;;
   --state-services)
@@ -1709,6 +1796,7 @@ for action in "${ACTIONS[@]}"; do
     full_install
     ;;
   --services-desktop)
+    start_sudo_keepalive
     machine_type="desktop"
     setup_audio
     setup_mpd_service
@@ -1720,6 +1808,7 @@ for action in "${ACTIONS[@]}"; do
     setup_user_timers all
     ;;
   --services-laptop)
+    start_sudo_keepalive
     machine_type="laptop"
     detect_gpu
     setup_audio
@@ -1740,9 +1829,11 @@ for action in "${ACTIONS[@]}"; do
     update_repo_tracking "$TRACKING_MODE"
     ;;
   --greeter)
+    start_sudo_keepalive
     setup_cool_greeter
     ;;
   --keyd)
+    start_sudo_keepalive
     setup_keyd_service
     ;;
   --pkg-add)

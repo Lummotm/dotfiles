@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
+# shellcheck source=/dev/null
+[[ -f "$HOME/bin/lib/elevate.sh" ]] && source "$HOME/bin/lib/elevate.sh"
+if ! declare -F root >/dev/null 2>&1; then root() { sudo "$@"; }; fi
 
 LOG_FILE="$HOME/.logs/mount_crucial.log"
-TARGET_UUID=$(sudo blkid -o value -s UUID "$(sudo blkid -L "CrucialX9" 2>/dev/null)" 2>/dev/null)
+TARGET_UUID=$(root blkid -o value -s UUID "$(root blkid -L "CrucialX9" 2>/dev/null)" 2>/dev/null)
 MOUNT_POINT_NTFS="$HOME/mnt/Crucial_X9"
 MOUNT_POINT_EXT4="$HOME/mnt/Crucial_X9_ext4"
 
@@ -36,7 +39,7 @@ else
   # Intentar montar NTFS, aplicar ntfsfix como fallback si falla
   if ! mount "$MOUNT_POINT_NTFS" 2>/dev/null; then
     notification "Reparando..." "Ejecutando ntfsfix..." "dialog-error"
-    sudo /usr/bin/ntfsfix -d "$device" >>"$LOG_FILE" 2>&1
+    root /usr/bin/ntfsfix -d "$device" >>"$LOG_FILE" 2>&1
     mount "$MOUNT_POINT_NTFS" 2>/dev/null || {
       notification "Error Crítico" "Fallo tras ntfsfix" "dialog-error"
       exit 1

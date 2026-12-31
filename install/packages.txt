@@ -61,8 +61,6 @@ anki
 discord
 steam
 heroic-games-launcher
-proton-ge-custom-bin
-protonplus
 atlauncher-bin
 gamemode
 gamescope
@@ -71,7 +69,6 @@ calibre-bin
 udisks2
 proton-vpn-gtk-app
 gimp
-qpdf
 perl-image-exiftool
 imagemagick
 xapp-mp3-thumbnailer
@@ -104,9 +101,6 @@ libdecor
 cliphist
 keyd
 aurutils
-tumbler
-gvfs-mtp
-qview
 foliate
 evince
 gtk2
@@ -122,8 +116,6 @@ yad
 zathura
 cage # needed for fgreeter
 grabit-bin # coolaf screenshot tool with niri
-transmission-qt
-gst-plugins-ugly # for streaming, stuff like discord
 sagemath
 
 
@@ -192,6 +184,7 @@ lib32-nvidia-580xx-utils
 
 
 [keep]
+chwd
 accountsservice
 alsa-firmware
 sof-firmware
@@ -227,10 +220,11 @@ libwnck3
 supergfxctl
 
 [misc]
-opencode
 picard
+localsend-bin
+qview
+opencode
 luciole # new file manager
-jbig2enc
 proton-cachyos-slr
 brave-origin-bin
 limusic-bin

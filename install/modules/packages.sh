@@ -9,17 +9,13 @@ SCRIPT_DIR="${SCRIPT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}"
 # ---------------------------------------------------------------------------
 
 yay_sudo_helper() {
-  if command -v pkexec &>/dev/null && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
-    log "Usando pkexec para elevar privilegios." >&2
-    echo pkexec
-  else
-    log "pkexec no está disponible en esta sesión; usando sudo como fallback." >&2
-    command -v sudo &>/dev/null || {
-      error_log "No se encontró pkexec ni sudo. No se pueden instalar paquetes."
-      return 1
-    }
-    echo sudo
-  fi
+  local helper
+  helper=$(elevation_method) || {
+    error_log "No se encontró pkexec ni sudo. No se pueden instalar paquetes."
+    return 1
+  }
+  log "Usando $helper para elevar privilegios." >&2
+  printf '%s\n' "$helper"
 }
 
 # Imprime los paquetes de una sección de packages.txt, uno por línea
@@ -37,7 +33,7 @@ load_packages() {
     return 1
   fi
 
-  local sections=(core apps nvim de "$COMPOSITOR" printers) s
+  local sections=(core apps nvim de misc "$COMPOSITOR" printers) s
   [[ "$gpu_type" == *amd* ]] && sections+=(amd)
   [[ "$gpu_type" == *intel* ]] && sections+=(intel)
   [[ "$gpu_type" == *nvidia* ]] && sections+=(nvidia)
@@ -74,7 +70,9 @@ pkg_add() {
   # --needed evita reinstalar paquetes que ya están instalados.
   local helper
   helper=$(yay_sudo_helper) || return 1
-  yay --sudo "$helper" -S --needed "${pkgs[@]}" || return 1
+  yay --sudo "$helper" -S --needed --noconfirm --ask=4 \
+    --answerclean None --answerdiff None --answeredit None --answerupgrade None \
+    "${pkgs[@]}" || return 1
 
   # 2. Comprobar qué paquetes ya existen en alguna sección de packages.txt
   declare -A existing=()
@@ -175,7 +173,7 @@ PROTECTED_PATTERNS=(
   # Arranque
   'grub' 'grub-.*' 'efibootmgr' 'efitools' 'os-prober'
 
-  # Gestores de paquetes, sudo y distro
+  # Gestores de paquetes, root y distro
   'sudo' 'pacman.*' 'yay.*' 'paru.*' 'cachyos-.*' 'rebuild-detector'
 
   # Red
@@ -275,7 +273,7 @@ packages_sync() {
 
   # Nunca se confirma solo: con AUTOYES la respuesta por defecto es "no"
   if ask_yn "¿Eliminar estos ${#extras[@]} paquetes (y sus dependencias huérfanas)?" n; then
-    $(elevate) /usr/bin/pacman -Rns --noconfirm "${extras[@]}" || warning_log "No se pudieron eliminar todos (¿dependencias de otros paquetes?)"
+    root /usr/bin/pacman -Rns --noconfirm "${extras[@]}" || warning_log "No se pudieron eliminar todos (¿dependencias de otros paquetes?)"
   else
     log "No se ha eliminado nada."
   fi
@@ -381,18 +379,24 @@ install_all_packages() {
 
 repair_keyring() {
   log "Reparando los keyrings de pacman..."
+  [[ -d /var/lib/pacman/sync ]] || {
+    error_log "no existe /var/lib/pacman/sync"
+    return 1
+  }
+
+  local plan=""
+  plan+="$(cmd_line /usr/bin/find /var/lib/pacman/sync -mindepth 1 -maxdepth 1 -delete)"$'\n'
+  plan+="$(cmd_line /usr/bin/pacman -Sy --noconfirm archlinux-keyring cachyos-keyring)"$'\n'
+  plan+="$(cmd_line /usr/bin/pacman-key --populate archlinux cachyos)"$'\n'
+
   if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: Limpiando la caché de sincronización de pacman"
-    log "DRY RUN: sudo pacman -Sy --noconfirm archlinux-keyring cachyos-keyring"
-    log "DRY RUN: sudo pacman-key --populate archlinux cachyos"
+    log "DRY RUN: reparación de keyrings (lote de ${#plan} caracteres, no se ejecuta)"
     return 0
   fi
-  [[ -d /var/lib/pacman/sync ]] || {
-    log "ERROR: no existe /var/lib/pacman/sync"; return 1
+  printf '%s' "$plan" | root_batch || {
+    error_log "No se pudieron reparar los keyrings."
+    return 1
   }
-  sudo find /var/lib/pacman/sync -mindepth 1 -maxdepth 1 -delete
-  sudo pacman -Sy --noconfirm archlinux-keyring cachyos-keyring
-  sudo pacman-key --populate archlinux cachyos
   log "Keyrings reparados correctamente."
 }
 
@@ -408,21 +412,28 @@ setup_pacman_polkit() {
     error_log "No existe la regla Polkit: $rule"
     return 1
   }
-  sudo install -Dm644 "$rule" "$target"
+  if system_file_matches "$rule" "$target" 644; then
+    log "La regla Polkit de pacman ya está instalada."
+    return 0
+  fi
+  printf '%s\n' "$(cmd_line /usr/bin/install -Dm644 "$rule" "$target")" | root_batch || {
+    error_log "No se pudo instalar la regla Polkit."
+    return 1
+  }
   log "Regla Polkit de pacman instalada."
 }
 
 packages_update() {
   if [[ "$DRY_RUN" == "y" ]]; then
-    log "DRY RUN: pkexec pacman -Syu"
-    log "DRY RUN: yay -Sua"
+    log "DRY RUN: root /usr/bin/pacman -Syu"
+    log "DRY RUN: yay --sudo <helper> -Sua"
     return 0
   fi
 
-  # pkexec muestra el diálogo Polkit y AUTH_ADMIN_KEEP evita repetirlo
-  # durante la misma ventana de autenticación.
-  $(elevate) /usr/bin/pacman -Syu || return 1
-  yay -Sua
+  local helper
+  helper=$(yay_sudo_helper) || return 1
+  root /usr/bin/pacman -Syu || return 1
+  yay --sudo "$helper" -Sua
 }
 
 # También puede usarse directamente para las operaciones frecuentes.

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# shellcheck source=/dev/null
+[[ -f "$HOME/bin/lib/elevate.sh" ]] && source "$HOME/bin/lib/elevate.sh"
+if ! declare -F root >/dev/null 2>&1; then root() { sudo "$@"; }; fi
 
 DATE=$(date '+%Y%m%d_%H%M%S')
 RECORDING_DIR="$HOME/Videos/Recordings/"
@@ -6,7 +9,7 @@ mkdir -p $RECORDING_DIR
 
 if ! command -v wf-recorder &>/dev/null; then
   echo "wf-recorder no está instalado. Instalando vía pacman..."
-  sudo pacman -S --noconfirm wf-recorder
+  root pacman -S --noconfirm wf-recorder
 fi
 
 wf-recorder -f "$RECORDING_DIR$DATE.mp4"
