@@ -8,7 +8,7 @@ order = [ "default", "Vertical" ]
 
     [bar.Vertical]
     background_opacity = 0.5999999865889549
-    center = [ "workspaces" ]
+    center = [ "cat_2", "workspaces" ]
     enabled = true
     end = [ "group:g1", "bar_2", "notifications", "network", "bluetooth", "volume", "brightness", "battery", "session" ]
     font_weight = 700
@@ -63,6 +63,9 @@ enabled = true
 
 [control_center]
 show_shortcut_labels = false
+
+    [control_center.calendar]
+    show_events_card = false
 
     [[control_center.shortcuts]]
     type = "wifi"
@@ -120,17 +123,18 @@ widget_order = [
     "lockscreen-login-box@eDP-1",
     "lockscreen-login-box@HDMI-A-1",
     "lockscreen-widget-0000000000000001",
-    "lockscreen-widget-0000000000000002"
+    "lockscreen-widget-0000000000000002",
+    "lockscreen-widget-0000000000000003"
 ]
 
     [lockscreen_widgets.grid]
-    cell_size = 16
+    cell_size = 8
     major_interval = 4
     visible = true
 
     [lockscreen_widgets.widget."lockscreen-login-box@HDMI-A-1"]
     box_height = 70.0
-    box_width = 368.0
+    box_width = 400.0
     cx = 960.0
     cy = 697.0
     output = "HDMI-A-1"
@@ -140,7 +144,7 @@ widget_order = [
     type = "login_box"
 
         [lockscreen_widgets.widget."lockscreen-login-box@HDMI-A-1".settings]
-        background_color = "on_surface"
+        background_color = "surface"
         background_opacity = 0.0
         background_radius = 12.0
         center_password_text = true
@@ -152,8 +156,8 @@ widget_order = [
         show_login_button = false
         show_media = true
         show_media_controls = true
-        show_password_reveal = true
-        show_session_buttons = true
+        show_password_reveal = false
+        show_session_buttons = false
         show_unlock_hint = false
         show_weather = true
 
@@ -218,6 +222,17 @@ widget_order = [
         color = "surface"
         font_family = "undefined medium"
 
+    [lockscreen_widgets.widget.lockscreen-widget-0000000000000003]
+    box_height = 136.0
+    box_width = 296.0
+    cx = 960.0
+    cy = 820.0
+    output = "HDMI-A-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "media_player"
+
 [nightlight]
 enabled = true
 
@@ -244,13 +259,11 @@ update_mode = "background"
 
 [plugins]
 enabled = [
-    "remo/noctes",
     "dotnetrob/cat",
     "yuuto/arch-updater",
     "Lummotm/keepass",
     "noctalia/timer",
     "snowballons/grabit",
-    "baizhu/asus-gpu-mode",
     "noctalia/wallhaven"
 ]
 
@@ -267,6 +280,9 @@ settings_window_translucent = true
 
     [shell.launcher]
     categories = false
+
+    [shell.mpris]
+    blacklist = [ "firefox", "brave" ]
 
     [shell.panel]
     clipboard_placement = "attached"
@@ -326,13 +342,13 @@ wallpaper_scheme = "m3-tonal-spot"
 directory = "/home/davidn/Pictures/Wallpapers"
 
     [wallpaper.default]
-    path = "/home/davidn/Pictures/Wallpapers/ahmet-yuksek-vzMyih0r1fc-unsplash.jpg"
+    path = "/home/davidn/Pictures/Wallpapers/unsplash/ahmet-yuksek-vzMyih0r1fc-unsplash.jpg"
 
     [wallpaper.last]
-    path = "/home/davidn/Pictures/Wallpapers/ahmet-yuksek-vzMyih0r1fc-unsplash.jpg"
+    path = "/home/davidn/Pictures/Wallpapers/unsplash/ahmet-yuksek-vzMyih0r1fc-unsplash.jpg"
 
     [wallpaper.monitors.HDMI-A-1]
-    path = "/home/davidn/Pictures/Wallpapers/ahmet-yuksek-vzMyih0r1fc-unsplash.jpg"
+    path = "/home/davidn/Pictures/Wallpapers/unsplash/ahmet-yuksek-vzMyih0r1fc-unsplash.jpg"
 
     [wallpaper.monitors.eDP-1]
     path = "/home/davidn/Pictures/Wallpapers/wallhaven-r2okx1.png"
@@ -345,6 +361,12 @@ type = "noctalia/timer:bar"
 
 [widget.cat]
 type = "dotnetrob/cat:cat"
+
+[widget.cat_2]
+type = "dotnetrob/cat:cat"
+
+    [widget.cat_2.actions]
+    right = "exec ~/bin/apps/btop.sh"
 
 [widget.media]
 hide_artist = true

@@ -29,6 +29,7 @@ abbr matlab "sudo systemctl start docker && distrobox enter  matlab -- clear && 
 abbr pkgadd  "~/dotfiles/install/modules/packages.sh add --section=misc"
 abbr pkgaddf "yay -Slq | fzf --multi --preview 'yay -Sii {1}' --preview-window=down:75% | xargs -ro ~/dotfiles/install/modules/packages.sh add --section=misc"
 abbr pkgrm   "~/dotfiles/install/modules/packages.sh del"
+abbr pkgrmf  "yay -Qq | fzf --multi --preview 'yay -Qi {1}' --preview-window=down:75% | xargs -ro $HOME/dotfiles/install/modules/packages.sh del"
 abbr pkgdiff "~/dotfiles/install/modules/packages.sh diff"
 abbr pkgsync "~/dotfiles/install/modules/packages.sh sync"
 abbr pkgkey  "~/dotfiles/install/modules/packages.sh keyring"
