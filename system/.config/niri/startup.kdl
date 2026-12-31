@@ -1,2 +1,6 @@
 // No arrancar polkit-gnome: Noctalia proporciona el agente Polkit integrado.
-spawn-sh-at-startup "~/bin/sys/0-post-boot.sh"
+spawn-sh-at-startup "/home/davidn/bin/sys/0-post-boot.sh"
+
+
+// Focus main worspace on startup to have up ones above
+spawn-at-startup "niri" "msg" "action" "focus-workspace" "main"

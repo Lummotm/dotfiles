@@ -1,7 +1,9 @@
 // WINDOW RULES - WORKSPACES
 
-// workspace "main"
-// workspace "games"
+// This way we allways have a workspace above the main one
+workspace "up2"
+workspace "up"
+workspace "main"
 
 
 window-rule {

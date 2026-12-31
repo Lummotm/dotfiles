@@ -78,9 +78,9 @@ binds {
 
   // MOVE WINDOWS
   Super+Alt+H { move-column-left; }
+  Super+Alt+J { move-column-to-new-workspace-below; }
+  Super+Alt+K { move-column-to-new-workspace-above; }
   Super+Alt+L { move-column-right; }
-  Super+Alt+K { move-window-up; }
-  Super+Alt+J { move-window-down; }
 
   Super+Comma { consume-or-expel-window-left; }
   Super+Period { consume-or-expel-window-right; }
