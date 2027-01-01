@@ -1,7 +1,5 @@
 #!/bin/bash
-# shellcheck source=/dev/null
-[[ -f "$HOME/bin/lib/elevate.sh" ]] && source "$HOME/bin/lib/elevate.sh"
-if ! declare -F root >/dev/null 2>&1; then root() { sudo "$@"; }; fi
+root() { sudo "$@"; }
 set -euo pipefail
 
 # Este script configura y muestra los comandos para conectar por SSH solo en la red local.

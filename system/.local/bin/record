@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck source=/dev/null
-[[ -f "$HOME/bin/lib/elevate.sh" ]] && source "$HOME/bin/lib/elevate.sh"
-if ! declare -F root >/dev/null 2>&1; then root() { sudo "$@"; }; fi
+root() { sudo "$@"; }
 
 DATE=$(date '+%Y%m%d_%H%M%S')
 RECORDING_DIR="$HOME/Videos/Recordings/"

@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck source=/dev/null
-[[ -f "$HOME/bin/lib/elevate.sh" ]] && source "$HOME/bin/lib/elevate.sh"
-if ! declare -F root >/dev/null 2>&1; then root() { sudo "$@"; }; fi
+root() { sudo "$@"; }
 
 LOG_FILE="$HOME/.logs/mount_crucial.log"
 TARGET_UUID=$(root blkid -o value -s UUID "$(root blkid -L "CrucialX9" 2>/dev/null)" 2>/dev/null)
