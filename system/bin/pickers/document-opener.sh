@@ -74,13 +74,13 @@ if [[ -n "$SELECTED" ]]; then
       EXTENSION="${REAL_PATH##*.}"
 
       if [[ "${EXTENSION,,}" == "epub" ]]; then
-        # foliate "$REAL_PATH" &>/dev/null &
-        dandelionReader "$REAL_PATH" &>/dev/null &
+        foliate "$REAL_PATH" &>/dev/null &
+        # dandelionReader "$REAL_PATH" &>/dev/null &
       elif [[ "${EXTENSION,,}" == "pdf" ]]; then
         # sioyek "$REAL_PATH" --new-window &>/dev/null &
         # evince "$REAL_PATH" &>/dev/null &
-        dandelionReader "$REAL_PATH" &>/dev/null &
-        # zathura "$REAL_PATH" &>/dev/null &
+        # dandelionReader "$REAL_PATH" &>/dev/null &
+        zathura "$REAL_PATH" &>/dev/null &
       fi
 
       disown

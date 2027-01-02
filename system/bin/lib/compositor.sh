@@ -31,12 +31,52 @@ compositor_detect() {
   fi
 }
 
+_niri_ensure_socket() {
+  if [[ -n "${NIRI_SOCKET:-}" && -S "$NIRI_SOCKET" ]]; then
+    return 0
+  fi
+
+  local runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  local sock
+  sock="$(
+    find "$runtime_dir" -maxdepth 1 -type s -name 'niri*.sock' -printf '%T@ %p\0' 2>/dev/null |
+      sort -zk1,1nr |
+      head -zn1 |
+      cut -zd' ' -f2- |
+      tr -d '\0'
+  )"
+
+  if [[ -n "$sock" && -S "$sock" ]]; then
+    export NIRI_SOCKET="$sock"
+    return 0
+  fi
+
+  echo "niri: no se encontró ningún socket activo en $runtime_dir" >&2
+  return 1
+}
+
+_niri_outputs_json() {
+  _niri_ensure_socket || return 1
+  niri msg --json outputs
+}
+
 compositor_list_outputs() {
   local compositor="${1:-$(compositor_detect)}"
   case "$compositor" in
   niri)
-    niri msg --json outputs |
-      jq -r 'to_entries[] | select(.value.logical != null) | .key'
+    local json
+    json="$(_niri_outputs_json)" || return 1
+    if command -v jq >/dev/null 2>&1; then
+      printf '%s\n' "$json" | jq -r 'to_entries[] | select(.value.logical != null) | .key'
+    else
+      printf '%s\n' "$json" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+for name, info in data.items():
+    if isinstance(info, dict) and info.get("logical") is not None:
+        print(name)
+'
+    fi
     ;;
   hyprland)
     hyprctl monitors -j | jq -r '.[].name'
@@ -56,7 +96,17 @@ compositor_has_output() {
   local compositor="${2:-$(compositor_detect)}"
   case "$compositor" in
   niri)
-    niri msg --json outputs | jq -e --arg name "$name" 'has($name)' >/dev/null
+    local json
+    json="$(_niri_outputs_json)" || return 1
+    if command -v jq >/dev/null 2>&1; then
+      printf '%s\n' "$json" | jq -e --arg name "$name" 'has($name)' >/dev/null
+    else
+      printf '%s\n' "$json" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+sys.exit(0 if sys.argv[1] in data else 1)
+' "$name"
+    fi
     ;;
   hyprland)
     { hyprctl monitors all -j 2>/dev/null || hyprctl monitors -j; } |
@@ -78,14 +128,15 @@ compositor_set_output() {
   local compositor="${3:-$(compositor_detect)}"
   case "$compositor" in
   niri)
+    _niri_ensure_socket || return 1
     niri msg output "$name" "$state"
     ;;
   hyprland)
     if [[ "$state" == "off" ]]; then
-      hyprctl eval "hl.monitor({ output = '$name', disabled = true })"
+      hyprctl keyword monitor "$name,disable"
     else
-      hyprctl eval "hl.monitor({ output = '$name', disabled = false, mode = 'preferred', position = 'auto', scale = 1 })"
-      hyprctl eval "hl.dispatch('dpms', 'on $name')"
+      hyprctl keyword monitor "$name,preferred,auto,1"
+      hyprctl dispatch dpms on "$name" >/dev/null 2>&1 || true
     fi
     ;;
   sway)
@@ -102,10 +153,11 @@ compositor_power_off_monitors() {
   local compositor="${1:-$(compositor_detect)}"
   case "$compositor" in
   niri)
+    _niri_ensure_socket || return 1
     niri msg action power-off-monitors
     ;;
   hyprland)
-    hyprctl eval "hl.dispatch('dpms', 'off')"
+    hyprctl dispatch dpms off
     ;;
   sway)
     swaymsg "output * dpms off"
@@ -121,6 +173,7 @@ compositor_reload_config() {
   local compositor="${1:-$(compositor_detect)}"
   case "$compositor" in
   niri)
+    _niri_ensure_socket || return 1
     niri msg action reload-config
     ;;
   hyprland)

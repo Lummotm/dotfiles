@@ -25,6 +25,7 @@ DEFAULT_DIRS=(
   "$HOME/Music"
   "$HOME/Pictures"
   "$HOME/Library"
+  "$HOME/Videos/"
   "$HOME/dotfiles"
   "$HOME/.ssh"
   "$HOME/Projects/univ"
