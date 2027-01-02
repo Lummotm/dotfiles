@@ -74,3 +74,4 @@ global = false
 [shell.launcher.providers.wallpaper]
 prefix = ""
 global = false
+

@@ -64,9 +64,6 @@ enabled = true
 [control_center]
 show_shortcut_labels = false
 
-    [control_center.calendar]
-    show_events_card = false
-
     [[control_center.shortcuts]]
     type = "wifi"
 
@@ -329,14 +326,14 @@ settings_window_translucent = true
 
 [theme]
 builtin = "Rosé Pine"
-community_palette = "Garnet"
+community_palette = "Sway Classic"
 mode = "dark"
-source = "wallpaper"
+source = "builtin"
 wallpaper_scheme = "m3-tonal-spot"
 
     [theme.templates]
     builtin_ids = [ "btop", "gtk3", "gtk4", "kcolorscheme", "kitty", "luciole", "niri", "qt" ]
-    community_ids = [ "opencode", "zen-browser", "neovim" ]
+    community_ids = [ "opencode", "zen-browser", "neovim", "yazi" ]
 
 [wallpaper]
 directory = "/home/davidn/Pictures/Wallpapers"
