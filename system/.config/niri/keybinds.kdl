@@ -78,8 +78,8 @@ binds {
 
   // MOVE WINDOWS
   Super+Alt+H { move-column-left; }
-  Super+Alt+J { move-column-to-new-workspace-below; }
-  Super+Alt+K { move-column-to-new-workspace-above; }
+  Super+Alt+J { move-column-to-workspace-down; }
+  Super+Alt+K { move-column-to-workspace-up; }
   Super+Alt+L { move-column-right; }
 
   Super+Comma { consume-or-expel-window-left; }
@@ -87,27 +87,14 @@ binds {
   Super+S { switch-preset-column-width; }
 
   // WORKSPACES: FOCUS
-  Super+1 { focus-workspace 1;}
-  Super+2 { focus-workspace 2;}
-  Super+3 { focus-workspace 3; }
-  Super+4 { focus-workspace 4; }
-  Super+5 { focus-workspace 5; }
-  Super+6 { focus-workspace 6; }
-  Super+7 { focus-workspace 7; }
-  Super+8 { focus-workspace 8; }
-  Super+9 { focus-workspace 9; }
+  Super+1 { focus-workspace "up"; }
+  Super+2 { focus-workspace "main"; }
+  Super+3 { focus-workspace "down"; }
 
   // WORKSPACES: MOVE WINDOW
-  Super+Alt+1 { move-column-to-workspace 1;}
-  Super+Alt+2 { move-column-to-workspace 2; }
-  Super+Alt+3 { move-column-to-workspace 3; }
-  Super+Alt+4 { move-column-to-workspace 4; }
-  Super+Alt+5 { move-column-to-workspace 5; }
-  Super+Alt+6 { move-column-to-workspace 6; }
-  Super+Alt+7 { move-column-to-workspace 7; }
-  Super+Alt+8 { move-column-to-workspace 8; }
-  Super+Alt+9 { move-column-to-workspace 9; }
-  Super+Alt+0 { move-column-to-workspace 10; }
+  Super+Alt+1 { move-column-to-workspace "up"; }
+  Super+Alt+2 { move-column-to-workspace "main"; }
+  Super+Alt+3 { move-column-to-workspace "down"; }
 
   // WINDOW STATE
   Super+D { maximize-column; }

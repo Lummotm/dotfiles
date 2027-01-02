@@ -4,6 +4,8 @@
 workspace "up2"
 workspace "up"
 workspace "main"
+workspace "down"
+workspace "down2"
 
 
 window-rule {
