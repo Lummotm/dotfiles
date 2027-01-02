@@ -1,0 +1,10 @@
+
+[icon]
+# Ejemplo orientativo: ajusta la clave/estructura a tu versión de Yazi
+prepend_dirs = [
+  { name = "mnt", text = "󱛟"},
+]
+
+[flavor]
+dark = "noctalia"
+light = "noctalia"
