@@ -228,3 +228,4 @@ luciole # new file manager
 proton-cachyos-slr
 brave-origin-bin
 limusic-bin
+transmission-qt
